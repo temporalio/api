@@ -426,7 +426,8 @@ message PollWorkflowTaskQueueResponse {
 message RespondWorkflowTaskCompletedRequest {
     // The task token as received in `PollWorkflowTaskQueueResponse`
     bytes task_token = 1;
-    // A list of commands generated when driving the workflow code in response to the new task
+    // A list of commands generated when driving the workflow code in response to the new task.
+    // Leave this empty when commands_and_events is set.
     repeated temporal.api.command.v1.Command commands = 2;
     // The identity of the worker/client
     string identity = 3;
@@ -490,6 +491,18 @@ message RespondWorkflowTaskCompletedRequest {
     // `page_number` tells the server how many intermediate pages (0..page_number-1) preceded it.
     // May only be used when the namespace capability workflow_task_completion_pagination is true.
     bool intermediate_page = 22;
+
+    // Ordered commands and worker-produced events for a locally executed
+    // Workflow Task sequence. Must not be set together with commands. The
+    // worker may include Workflow Task lifecycle events to submit multiple
+    // local Workflow Tasks in one completion. Pagination and protocol messages
+    // are not supported on this path.
+    repeated WorkflowTaskCommandOrEvent commands_and_events = 23;
+
+    // Snapshot of activities started locally in commands_and_events that have
+    // not completed. The server persists their retry state without recording
+    // intermediate attempts in history, then adopts or dispatches each attempt.
+    repeated PendingLocalActivity pending_local_activities = 24;
 
     // SDK capability details.
     message Capabilities {
@@ -697,6 +710,8 @@ message RecordActivityTaskHeartbeatByIdRequest {
     string identity = 6;
     // Resource ID for routing. Contains "workflow:workflow_id" or "activity:activity_id" for standalone activities.
     string resource_id = 7;
+    // When set, fence the heartbeat to an adopted local activity attempt.
+    string local_request_id = 8;
 }
 
 message RecordActivityTaskHeartbeatByIdResponse {
@@ -754,6 +769,8 @@ message RespondActivityTaskCompletedByIdRequest {
     string identity = 6;
     // Resource ID for routing. Contains "workflow:workflow_id" or "activity:activity_id" for standalone activities.
     string resource_id = 7;
+    // When set, fence completion to an adopted local activity attempt.
+    string local_request_id = 8;
 }
 
 message RespondActivityTaskCompletedByIdResponse {
@@ -813,6 +830,8 @@ message RespondActivityTaskFailedByIdRequest {
     // Why did the activity task fail? Optional; when unset the failure is treated as a normal
     // activity failure. See the type's doc for more.
     temporal.api.enums.v1.ActivityTaskFailedCause cause = 9;
+    // When set, fence failure to an adopted local activity attempt.
+    string local_request_id = 10;
 }
 
 message RespondActivityTaskFailedByIdResponse {
@@ -865,6 +884,8 @@ message RespondActivityTaskCanceledByIdRequest {
     temporal.api.deployment.v1.WorkerDeploymentOptions deployment_options = 7;
     // Resource ID for routing. Contains "workflow:workflow_id" or "activity:activity_id" for standalone activities.
     string resource_id = 8;
+    // When set, fence cancellation to an adopted local activity attempt.
+    string local_request_id = 9;
 }
 
 message RespondActivityTaskCanceledByIdResponse {
@@ -3776,4 +3797,42 @@ message PollWorkflowExecutionTimeSkippingResponse {
   string failed_reason = 2;
   // The execution's current fast-forward, if any.
   temporal.api.common.v1.TimeSkippingFastForwardInfo fast_forward_info = 3;
+}
+
+// One ordered item produced while executing a Workflow Task. An event's
+// event_id and its references to events in this request use one-based positions
+// in commands_and_events. The server resolves those positions to history event
+// IDs when recording the request. A command position is addressable only when
+// the command creates exactly one history event. In this initial protocol the
+// server accepts worker-produced ActivityTaskStarted, ActivityTaskCompleted,
+// TimerFired, and WorkflowTaskScheduled/Started/Completed events. A trusted
+// worker or proxy may produce these events. The server assigns canonical
+// history event IDs and timestamps.
+message WorkflowTaskCommandOrEvent {
+    oneof value {
+        temporal.api.command.v1.Command command = 1;
+        temporal.api.history.v1.HistoryEvent event = 2;
+    }
+}
+
+// An unfinished activity scheduled by a command in the same completion.
+// scheduled_command_position is the one-based position in commands_and_events.
+// attempt is the currently running attempt, or the next attempt to dispatch.
+message PendingLocalActivity {
+    int64 scheduled_command_position = 1;
+    int32 attempt = 2;
+    temporal.api.failure.v1.Failure last_failure = 3;
+    google.protobuf.Timestamp last_attempt_complete_time = 4;
+    temporal.api.common.v1.Payloads last_heartbeat_details = 5;
+    google.protobuf.Timestamp last_heartbeat_update_time = 6;
+    // A running attempt stays with the local worker until completion or timeout.
+    // Otherwise the server dispatches attempt according to its retry schedule.
+    bool running_locally = 7;
+    // Required when running_locally. Reuse as local_request_id on later by-ID
+    // activity calls so a late result cannot complete a newer attempt.
+    string request_id = 8;
+    // Required when running_locally.
+    google.protobuf.Timestamp started_time = 9;
+    // Required for an idle retry (attempt > 1).
+    google.protobuf.Timestamp next_attempt_schedule_time = 10;
 }

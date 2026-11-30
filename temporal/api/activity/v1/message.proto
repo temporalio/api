@@ -36,25 +36,12 @@ message ActivityExecutionOutcome {
     temporal.api.enums.v1.RetryState retry_state = 3;
 }
 
-// An activity attempt has two phases: before handoff and waiting for external completion.
-// Handoff occurs when the server durably accepts `RespondActivityTaskHandoff`.
+// With `HandoffOptions` configured, an activity attempt starts in the pre-handoff phase.
+// The attempt enters the external completion phase only if the server durably accepts
+// `RespondActivityTaskHandoff`.
 //
 // This message sets the timeouts before handoff and while waiting for external completion.
-// Its heartbeat timeout and retry policy apply only before handoff. After handoff, use the
-// heartbeat timeout and retry policy in `ActivityOptions`.
-// `ActivityOptions.start_to_close_timeout` spans both phases. If it expires, retries use
-// `ActivityOptions.retry_policy`.
-//
-// Presence, including an empty message, enables two-phase timeouts and retries. Absence preserves
-// existing timeout, retry, and attempt-counting behavior even when handoff is reported.
-// A positive `ActivityOptions.start_to_close_timeout` or `ActivityOptions.schedule_to_close_timeout`
-// is required unless both phase timeouts are positive. An unset or zero start-to-close timeout
-// remains disabled.
-//
-// Phase timeouts are capped by positive `ActivityOptions.start_to_close_timeout` and
-// `ActivityOptions.schedule_to_close_timeout` values. Heartbeat timeouts are also capped by their
-// phase timeout. The server stores and returns the capped values. Increasing a bound does not
-// restore a capped value unless that value is also updated.
+// Its heartbeat timeout and retry policy apply only before handoff.
 message HandoffOptions {
     // Maximum time from the current worker pickup until the server durably accepts handoff. Unset
     // or zero disables this timeout. On timeout, the server retries according to
@@ -72,9 +59,9 @@ message HandoffOptions {
     //     aip.dev/not-precedent: "to" identifies the endpoints of the timeout. --)
     google.protobuf.Duration handoff_to_close_timeout = 2;
 
-    // Maximum time between recorded heartbeats before accepted handoff, initially measured from
-    // worker pickup. Unset or zero disables it; `ActivityOptions.heartbeat_timeout` is not inherited
-    // and applies only after handoff.
+    // Maximum time between recorded heartbeats before handoff, initially measured from worker
+    // pickup. Unset or zero disables this timeout even if `ActivityOptions.heartbeat_timeout` is set.
+    // A positive `start_to_handoff_timeout` also caps this timeout.
     google.protobuf.Duration heartbeat_timeout = 3;
 
     // Retry policy for failures and heartbeat or start-to-handoff timeouts before accepted handoff.
@@ -82,8 +69,6 @@ message HandoffOptions {
     // `PollActivityTaskQueueResponse.attempt`. Exhausting this policy does not fall back to
     // `ActivityOptions.retry_policy`. If omitted, uses the namespace's default activity retry
     // policy, independently of `ActivityOptions.retry_policy`.
-    // To change `RetryPolicy.non_retryable_error_types`, replace
-    // `handoff_options.retry_policy` as a whole in the update mask.
     temporal.api.common.v1.RetryPolicy retry_policy = 4;
 }
 
@@ -91,8 +76,8 @@ message ActivityOptions {
     temporal.api.taskqueue.v1.TaskQueue task_queue = 1;
 
     // Indicates how long the caller is willing to wait for an activity completion. Limits how long
-    // retries will be attempted. Either this or `start_to_close_timeout` must be specified,
-    // unless `ActivityOptions.handoff_options` provides both phase timeouts.
+    // retries will be attempted. Either this timeout or `start_to_close_timeout` must be positive
+    // unless both handoff phase timeouts are positive.
     //
     // (-- api-linter: core::0140::prepositions=disabled
     //     aip.dev/not-precedent: "to" is used to indicate interval. --)
@@ -107,19 +92,19 @@ message ActivityOptions {
     //     aip.dev/not-precedent: "to" is used to indicate interval. --)
     google.protobuf.Duration schedule_to_start_timeout = 3;
     // Maximum time an activity is allowed to execute after being picked up by a worker. This
-    // timeout is always retryable. Either this or `schedule_to_close_timeout` must be specified,
-    // unless `ActivityOptions.handoff_options` provides both phase timeouts.
-    // When `ActivityOptions.handoff_options` is present, the start-to-close timeout runs from
-    // the first worker pickup of the activity attempt across both phases, handoff retries, backoff, and
-    // queue waits.
+    // timeout is always retryable. Either this timeout or `schedule_to_close_timeout` must be positive
+    // unless both handoff phase timeouts are positive.
+    // With `handoff_options` set, an unset or zero value disables this timeout. A positive
+    // timeout starts at the attempt's first worker pickup and spans both phases, including handoff
+    // retries, backoff, and queue waits. If the activity pauses, the next pickup starts a fresh window.
     //
     // (-- api-linter: core::0140::prepositions=disabled
     //     aip.dev/not-precedent: "to" is used to indicate interval. --)
     google.protobuf.Duration start_to_close_timeout = 4;
     // Maximum permitted time between successful worker heartbeats.
     // When `ActivityOptions.handoff_options` is present, the activity heartbeat timeout
-    // applies after handoff, starting at accepted handoff.
-    // Before handoff, use `HandoffOptions.heartbeat_timeout`.
+    // applies after the server accepts handoff. A positive `HandoffOptions.handoff_to_close_timeout`
+    // also caps this timeout. Before handoff, use `HandoffOptions.heartbeat_timeout`.
     google.protobuf.Duration heartbeat_timeout = 5;
     // The retry policy for the activity. Will never exceed `schedule_to_close_timeout`.
     // When `ActivityOptions.handoff_options` is present, this policy handles post-handoff failures
@@ -136,7 +121,13 @@ message ActivityOptions {
     // If the resulting time is in the past, the task is made available for dispatch immediately.
     google.protobuf.Duration start_delay = 8;
 
-    // Two-phase timeout and retry settings.
+    // Enables two-phase timeouts and retries when set, including when empty. If unset, reporting
+    // handoff preserves the activity's existing timeouts, retry behavior, and attempt counting.
+    //
+    // Positive `start_to_close_timeout` and `schedule_to_close_timeout` cap both phase
+    // timeouts and both heartbeat timeouts. The server stores and returns the capped
+    // values. Raising a limit leaves the stored timeout at its capped value until
+    // you update the timeout itself.
     HandoffOptions handoff_options = 9;
 }
 

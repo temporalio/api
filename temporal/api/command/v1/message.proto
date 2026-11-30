@@ -32,9 +32,9 @@ message ScheduleActivityTaskCommandAttributes {
     temporal.api.common.v1.Payloads input = 6;
     // Indicates how long the caller is willing to wait for activity completion. The "schedule" time
     // is when the activity is initially scheduled, not when the most recent retry is scheduled.
-    // Limits how long retries will be attempted. Either this or `start_to_close_timeout` must be
-    // specified, unless `handoff_options` provides both phase timeouts. Without handoff
-    // options, defaults to the workflow execution timeout when not specified.
+    // Limits how long retries will be attempted. Without handoff options, an unset value
+    // defaults to the workflow execution timeout. With handoff options, either this timeout or
+    // `start_to_close_timeout` must be positive unless both handoff phase timeouts are positive.
     //
     // (-- api-linter: core::0140::prepositions=disabled
     //     aip.dev/not-precedent: "to" is used to indicate interval. --)
@@ -52,9 +52,9 @@ message ScheduleActivityTaskCommandAttributes {
     //     aip.dev/not-precedent: "to" is used to indicate interval. --)
     google.protobuf.Duration schedule_to_start_timeout = 8;
     // Maximum time an activity is allowed to execute after being picked up by a worker. This
-    // timeout is always retryable. Either this or `schedule_to_close_timeout` must be specified,
-    // unless `handoff_options` provides both phase timeouts. With handoff options set,
-    // see `ActivityOptions.start_to_close_timeout` for timing.
+    // timeout is always retryable. Either this timeout or `schedule_to_close_timeout` must be positive
+    // unless both handoff phase timeouts are positive. See `ActivityOptions.start_to_close_timeout`
+    // for timing and zero-value behavior with handoff options.
     //
     // (-- api-linter: core::0140::prepositions=disabled
     //     aip.dev/not-precedent: "to" is used to indicate interval. --)
@@ -79,7 +79,8 @@ message ScheduleActivityTaskCommandAttributes {
 
     temporal.api.session.v1.ActivitySessionOptions session_options = 15;
 
-    // Handoff timeout and retry settings.
+    // Enables two-phase timeouts and retries when set, including when empty.
+    // See `ActivityOptions.handoff_options` for timeout normalization.
     temporal.api.activity.v1.HandoffOptions handoff_options = 16;
 }
 

@@ -3824,8 +3824,11 @@ message PollWorkflowExecutionTimeSkippingResponse {
 // in commands_and_events. The server resolves those positions to history event
 // IDs when recording the request. A command position is addressable only when
 // the command creates exactly one history event. In this initial protocol a
-// trusted worker may produce ActivityTaskStarted, ActivityTaskCompleted, and
-// TimerFired events. Multiple command/result cycles still belong to the one
+// trusted worker may produce ActivityTaskStarted, ActivityTaskCompleted,
+// ActivityTaskFailed, ActivityTaskTimedOut, ActivityTaskCanceled, and TimerFired
+// events. Activity completion events represent terminal outcomes after local
+// retries; intermediate failures remain in pending_activities at handoff.
+// Multiple command/result cycles still belong to the one
 // polled Workflow Task; the server inserts its completion event once. Proxy
 // outcomes and worker-produced Workflow Task lifecycle events are outside
 // this first slice. The server assigns canonical history IDs and timestamps.
@@ -3848,8 +3851,8 @@ message WorkflowTaskCommandOrEvent {
 // An unfinished activity scheduled by a command in the same completion.
 // scheduled_command_position is the one-based position in commands_and_events.
 // attempt is the currently running attempt, or the next attempt to dispatch.
-// A completed local activity is represented instead by started and completed
-// events in commands_and_events and must not appear here.
+// A locally resolved activity is represented instead by started and terminal
+// completion events in commands_and_events and must not appear here.
 message PendingActivityHandoff {
     int64 scheduled_command_position = 1;
     int32 attempt = 2;

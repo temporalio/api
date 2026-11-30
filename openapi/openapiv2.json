@@ -12689,7 +12689,7 @@
         },
         "scheduleToCloseTimeout": {
           "type": "string",
-          "description": "Indicates how long the caller is willing to wait for an activity completion. Limits how long\nretries will be attempted. Either this or `start_to_close_timeout` must be specified,\nunless `StartActivityExecutionRequest.handoff_options` provides both phase timeouts.\n"
+          "description": "Indicates how long the caller is willing to wait for an activity completion. Limits how long\nretries will be attempted. Either this timeout or `start_to_close_timeout` must be positive\nunless both handoff phase timeouts are positive.\n"
         },
         "scheduleToStartTimeout": {
           "type": "string",
@@ -12697,7 +12697,7 @@
         },
         "startToCloseTimeout": {
           "type": "string",
-          "description": "Maximum time an activity is allowed to execute after being picked up by a worker. This\ntimeout is always retryable. Either this or `schedule_to_close_timeout` must be specified,\nunless `StartActivityExecutionRequest.handoff_options` provides both phase timeouts. See\n`ActivityOptions.start_to_close_timeout`.\n"
+          "description": "Maximum time an activity is allowed to execute after being picked up by a worker. This\ntimeout is always retryable. Either this timeout or `schedule_to_close_timeout` must be positive\nunless both handoff phase timeouts are positive. See `ActivityOptions.start_to_close_timeout`\nfor timing and zero-value behavior with handoff options.\n"
         },
         "heartbeatTimeout": {
           "type": "string",
@@ -12769,7 +12769,7 @@
         },
         "handoffOptions": {
           "$ref": "#/definitions/v1HandoffOptions",
-          "description": "Two-phase timeout and retry settings."
+          "description": "Enables two-phase timeouts and retries when set, including when empty.\nSee `ActivityOptions.handoff_options` for timeout normalization."
         }
       }
     },
@@ -14265,7 +14265,7 @@
         },
         "scheduleToCloseTimeout": {
           "type": "string",
-          "description": "Indicates how long the caller is willing to wait for an activity completion. Limits how long\nretries will be attempted. Either this or `start_to_close_timeout` must be specified,\nunless `ActivityOptions.handoff_options` provides both phase timeouts.\n"
+          "description": "Indicates how long the caller is willing to wait for an activity completion. Limits how long\nretries will be attempted. Either this timeout or `start_to_close_timeout` must be positive\nunless both handoff phase timeouts are positive.\n"
         },
         "scheduleToStartTimeout": {
           "type": "string",
@@ -14273,11 +14273,11 @@
         },
         "startToCloseTimeout": {
           "type": "string",
-          "description": "Maximum time an activity is allowed to execute after being picked up by a worker. This\ntimeout is always retryable. Either this or `schedule_to_close_timeout` must be specified,\nunless `ActivityOptions.handoff_options` provides both phase timeouts.\nWhen `ActivityOptions.handoff_options` is present, the start-to-close timeout runs from\nthe first worker pickup of the activity attempt across both phases, handoff retries, backoff, and\nqueue waits.\n"
+          "description": "Maximum time an activity is allowed to execute after being picked up by a worker. This\ntimeout is always retryable. Either this timeout or `schedule_to_close_timeout` must be positive\nunless both handoff phase timeouts are positive.\nWith `handoff_options` set, an unset or zero value disables this timeout. A positive\ntimeout starts at the attempt's first worker pickup and spans both phases, including handoff\nretries, backoff, and queue waits. If the activity pauses, the next pickup starts a fresh window.\n"
         },
         "heartbeatTimeout": {
           "type": "string",
-          "description": "Maximum permitted time between successful worker heartbeats.\nWhen `ActivityOptions.handoff_options` is present, the activity heartbeat timeout\napplies after handoff, starting at accepted handoff.\nBefore handoff, use `HandoffOptions.heartbeat_timeout`."
+          "description": "Maximum permitted time between successful worker heartbeats.\nWhen `ActivityOptions.handoff_options` is present, the activity heartbeat timeout\napplies after the server accepts handoff. A positive `HandoffOptions.handoff_to_close_timeout`\nalso caps this timeout. Before handoff, use `HandoffOptions.heartbeat_timeout`."
         },
         "retryPolicy": {
           "$ref": "#/definitions/v1RetryPolicy",
@@ -14293,7 +14293,7 @@
         },
         "handoffOptions": {
           "$ref": "#/definitions/v1HandoffOptions",
-          "description": "Two-phase timeout and retry settings."
+          "description": "Enables two-phase timeouts and retries when set, including when empty. If unset, reporting\nhandoff preserves the activity's existing timeouts, retry behavior, and attempt counting.\n\nPositive `start_to_close_timeout` and `schedule_to_close_timeout` cap both phase\ntimeouts and both heartbeat timeouts. The server stores and returns the capped\nvalues. Raising a limit leaves the stored timeout at its capped value until\nyou update the timeout itself."
         }
       }
     },
@@ -14499,7 +14499,7 @@
         },
         "handoffOptions": {
           "$ref": "#/definitions/v1HandoffOptions",
-          "description": "Handoff timeout and retry settings."
+          "description": "Handoff options recorded when this activity was scheduled, if configured."
         }
       }
     },
@@ -16851,14 +16851,14 @@
         },
         "heartbeatTimeout": {
           "type": "string",
-          "description": "Maximum time between recorded heartbeats before accepted handoff, initially measured from\nworker pickup. Unset or zero disables it; `ActivityOptions.heartbeat_timeout` is not inherited\nand applies only after handoff."
+          "description": "Maximum time between recorded heartbeats before handoff, initially measured from worker\npickup. Unset or zero disables this timeout even if `ActivityOptions.heartbeat_timeout` is set.\nA positive `start_to_handoff_timeout` also caps this timeout."
         },
         "retryPolicy": {
           "$ref": "#/definitions/v1RetryPolicy",
-          "description": "Retry policy for failures and heartbeat or start-to-handoff timeouts before accepted handoff.\nRetries increment `PollActivityTaskQueueResponse.handoff_attempt` without incrementing\n`PollActivityTaskQueueResponse.attempt`. Exhausting this policy does not fall back to\n`ActivityOptions.retry_policy`. If omitted, uses the namespace's default activity retry\npolicy, independently of `ActivityOptions.retry_policy`.\nTo change `RetryPolicy.non_retryable_error_types`, replace\n`handoff_options.retry_policy` as a whole in the update mask."
+          "description": "Retry policy for failures and heartbeat or start-to-handoff timeouts before accepted handoff.\nRetries increment `PollActivityTaskQueueResponse.handoff_attempt` without incrementing\n`PollActivityTaskQueueResponse.attempt`. Exhausting this policy does not fall back to\n`ActivityOptions.retry_policy`. If omitted, uses the namespace's default activity retry\npolicy, independently of `ActivityOptions.retry_policy`."
         }
       },
-      "description": "An activity attempt has two phases: before handoff and waiting for external completion.\nHandoff occurs when the server durably accepts `RespondActivityTaskHandoff`.\n\nThis message sets the timeouts before handoff and while waiting for external completion.\nIts heartbeat timeout and retry policy apply only before handoff. After handoff, use the\nheartbeat timeout and retry policy in `ActivityOptions`.\n`ActivityOptions.start_to_close_timeout` spans both phases. If it expires, retries use\n`ActivityOptions.retry_policy`.\n\nPresence, including an empty message, enables two-phase timeouts and retries. Absence preserves\nexisting timeout, retry, and attempt-counting behavior even when handoff is reported.\nA positive `ActivityOptions.start_to_close_timeout` or `ActivityOptions.schedule_to_close_timeout`\nis required unless both phase timeouts are positive. An unset or zero start-to-close timeout\nremains disabled.\n\nPhase timeouts are capped by positive `ActivityOptions.start_to_close_timeout` and\n`ActivityOptions.schedule_to_close_timeout` values. Heartbeat timeouts are also capped by their\nphase timeout. The server stores and returns the capped values. Increasing a bound does not\nrestore a capped value unless that value is also updated."
+      "description": "With `HandoffOptions` configured, an activity attempt starts in the pre-handoff phase.\nThe attempt enters the external completion phase only if the server durably accepts\n`RespondActivityTaskHandoff`.\n\nThis message sets the timeouts before handoff and while waiting for external completion.\nIts heartbeat timeout and retry policy apply only before handoff."
     },
     "v1Header": {
       "type": "object",
@@ -18839,12 +18839,12 @@
         "currentAttemptScheduledTime": {
           "type": "string",
           "format": "date-time",
-          "description": "Time this activity attempt was first scheduled. Preserved across handoff retries."
+          "description": "Time the current activity task was scheduled.\nWith handoff options, this is the scheduling time of the task that opened the current\nstart-to-close window. It stays fixed across handoff retries within that window."
         },
         "startedTime": {
           "type": "string",
           "format": "date-time",
-          "description": "Time this activity attempt first started. Preserved across handoff retries."
+          "description": "Time a worker picked up the current activity task.\nWith handoff options, this is when the current start-to-close window began.\nHandoff retries within that window keep the same timestamp."
         },
         "attempt": {
           "type": "integer",

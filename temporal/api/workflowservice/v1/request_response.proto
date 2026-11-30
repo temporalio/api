@@ -624,9 +624,13 @@ message PollActivityTaskQueueResponse {
     temporal.api.common.v1.Payloads heartbeat_details = 9;
     // When was this task first scheduled
     google.protobuf.Timestamp scheduled_time = 10;
-    // Time this activity attempt was first scheduled. Preserved across handoff retries.
+    // Time the current activity task was scheduled.
+    // With handoff options, this is the scheduling time of the task that opened the current
+    // start-to-close window. It stays fixed across handoff retries within that window.
     google.protobuf.Timestamp current_attempt_scheduled_time = 11;
-    // Time this activity attempt first started. Preserved across handoff retries.
+    // Time a worker picked up the current activity task.
+    // With handoff options, this is when the current start-to-close window began.
+    // Handoff retries within that window keep the same timestamp.
     google.protobuf.Timestamp started_time = 12;
     // Starting at 1, the number of attempts to perform this activity
     // Handoff retries increment `PollActivityTaskQueueResponse.handoff_attempt` instead.
@@ -3329,8 +3333,8 @@ message StartActivityExecutionRequest {
     // Task queue to schedule this activity on.
     temporal.api.taskqueue.v1.TaskQueue task_queue = 6;
     // Indicates how long the caller is willing to wait for an activity completion. Limits how long
-    // retries will be attempted. Either this or `start_to_close_timeout` must be specified,
-    // unless `StartActivityExecutionRequest.handoff_options` provides both phase timeouts.
+    // retries will be attempted. Either this timeout or `start_to_close_timeout` must be positive
+    // unless both handoff phase timeouts are positive.
     //
     // (-- api-linter: core::0140::prepositions=disabled
     //     aip.dev/not-precedent: "to" is used to indicate interval. --)
@@ -3343,9 +3347,9 @@ message StartActivityExecutionRequest {
     //     aip.dev/not-precedent: "to" is used to indicate interval. --)
     google.protobuf.Duration schedule_to_start_timeout = 8;
     // Maximum time an activity is allowed to execute after being picked up by a worker. This
-    // timeout is always retryable. Either this or `schedule_to_close_timeout` must be specified,
-    // unless `StartActivityExecutionRequest.handoff_options` provides both phase timeouts. See
-    // `ActivityOptions.start_to_close_timeout`.
+    // timeout is always retryable. Either this timeout or `schedule_to_close_timeout` must be positive
+    // unless both handoff phase timeouts are positive. See `ActivityOptions.start_to_close_timeout`
+    // for timing and zero-value behavior with handoff options.
     //
     // (-- api-linter: core::0140::prepositions=disabled
     //     aip.dev/not-precedent: "to" is used to indicate interval. --)
@@ -3394,7 +3398,8 @@ message StartActivityExecutionRequest {
     // started. The server may ignore this request.
     bool request_eager_execution = 24;
 
-    // Two-phase timeout and retry settings.
+    // Enables two-phase timeouts and retries when set, including when empty.
+    // See `ActivityOptions.handoff_options` for timeout normalization.
     temporal.api.activity.v1.HandoffOptions handoff_options = 25;
 }
 

@@ -10192,8 +10192,8 @@ components:
           type: string
           description: |-
             Indicates how long the caller is willing to wait for an activity completion. Limits how long
-             retries will be attempted. Either this or `start_to_close_timeout` must be specified,
-             unless `ActivityOptions.handoff_options` provides both phase timeouts.
+             retries will be attempted. Either this timeout or `start_to_close_timeout` must be positive
+             unless both handoff phase timeouts are positive.
 
              (-- api-linter: core::0140::prepositions=disabled
                  aip.dev/not-precedent: "to" is used to indicate interval. --)
@@ -10214,11 +10214,11 @@ components:
           type: string
           description: |-
             Maximum time an activity is allowed to execute after being picked up by a worker. This
-             timeout is always retryable. Either this or `schedule_to_close_timeout` must be specified,
-             unless `ActivityOptions.handoff_options` provides both phase timeouts.
-             When `ActivityOptions.handoff_options` is present, the start-to-close timeout runs from
-             the first worker pickup of the activity attempt across both phases, handoff retries, backoff, and
-             queue waits.
+             timeout is always retryable. Either this timeout or `schedule_to_close_timeout` must be positive
+             unless both handoff phase timeouts are positive.
+             With `handoff_options` set, an unset or zero value disables this timeout. A positive
+             timeout starts at the attempt's first worker pickup and spans both phases, including handoff
+             retries, backoff, and queue waits. If the activity pauses, the next pickup starts a fresh window.
 
              (-- api-linter: core::0140::prepositions=disabled
                  aip.dev/not-precedent: "to" is used to indicate interval. --)
@@ -10228,8 +10228,8 @@ components:
           description: |-
             Maximum permitted time between successful worker heartbeats.
              When `ActivityOptions.handoff_options` is present, the activity heartbeat timeout
-             applies after handoff, starting at accepted handoff.
-             Before handoff, use `HandoffOptions.heartbeat_timeout`.
+             applies after the server accepts handoff. A positive `HandoffOptions.handoff_to_close_timeout`
+             also caps this timeout. Before handoff, use `HandoffOptions.heartbeat_timeout`.
         retryPolicy:
           allOf:
             - $ref: '#/components/schemas/RetryPolicy'
@@ -10254,7 +10254,14 @@ components:
         handoffOptions:
           allOf:
             - $ref: '#/components/schemas/HandoffOptions'
-          description: Two-phase timeout and retry settings.
+          description: |-
+            Enables two-phase timeouts and retries when set, including when empty. If unset, reporting
+             handoff preserves the activity's existing timeouts, retry behavior, and attempt counting.
+
+             Positive `start_to_close_timeout` and `schedule_to_close_timeout` cap both phase
+             timeouts and both heartbeat timeouts. The server stores and returns the capped
+             values. Raising a limit leaves the stored timeout at its capped value until
+             you update the timeout itself.
     ActivityPropertiesModifiedExternallyEventAttributes:
       type: object
       properties:
@@ -10459,7 +10466,7 @@ components:
         handoffOptions:
           allOf:
             - $ref: '#/components/schemas/HandoffOptions'
-          description: Handoff timeout and retry settings.
+          description: Handoff options recorded when this activity was scheduled, if configured.
     ActivityTaskStartedEventAttributes:
       type: object
       properties:
@@ -13110,9 +13117,9 @@ components:
           pattern: ^-?(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,9})?s$
           type: string
           description: |-
-            Maximum time between recorded heartbeats before accepted handoff, initially measured from
-             worker pickup. Unset or zero disables it; `ActivityOptions.heartbeat_timeout` is not inherited
-             and applies only after handoff.
+            Maximum time between recorded heartbeats before handoff, initially measured from worker
+             pickup. Unset or zero disables this timeout even if `ActivityOptions.heartbeat_timeout` is set.
+             A positive `start_to_handoff_timeout` also caps this timeout.
         retryPolicy:
           allOf:
             - $ref: '#/components/schemas/RetryPolicy'
@@ -13122,28 +13129,13 @@ components:
              `PollActivityTaskQueueResponse.attempt`. Exhausting this policy does not fall back to
              `ActivityOptions.retry_policy`. If omitted, uses the namespace's default activity retry
              policy, independently of `ActivityOptions.retry_policy`.
-             To change `RetryPolicy.non_retryable_error_types`, replace
-             `handoff_options.retry_policy` as a whole in the update mask.
       description: |-
-        An activity attempt has two phases: before handoff and waiting for external completion.
-         Handoff occurs when the server durably accepts `RespondActivityTaskHandoff`.
+        With `HandoffOptions` configured, an activity attempt starts in the pre-handoff phase.
+         The attempt enters the external completion phase only if the server durably accepts
+         `RespondActivityTaskHandoff`.
 
          This message sets the timeouts before handoff and while waiting for external completion.
-         Its heartbeat timeout and retry policy apply only before handoff. After handoff, use the
-         heartbeat timeout and retry policy in `ActivityOptions`.
-         `ActivityOptions.start_to_close_timeout` spans both phases. If it expires, retries use
-         `ActivityOptions.retry_policy`.
-
-         Presence, including an empty message, enables two-phase timeouts and retries. Absence preserves
-         existing timeout, retry, and attempt-counting behavior even when handoff is reported.
-         A positive `ActivityOptions.start_to_close_timeout` or `ActivityOptions.schedule_to_close_timeout`
-         is required unless both phase timeouts are positive. An unset or zero start-to-close timeout
-         remains disabled.
-
-         Phase timeouts are capped by positive `ActivityOptions.start_to_close_timeout` and
-         `ActivityOptions.schedule_to_close_timeout` values. Heartbeat timeouts are also capped by their
-         phase timeout. The server stores and returns the capped values. Increasing a bound does not
-         restore a capped value unless that value is also updated.
+         Its heartbeat timeout and retry policy apply only before handoff.
     Header:
       type: object
       properties:
@@ -15117,11 +15109,17 @@ components:
           format: date-time
         currentAttemptScheduledTime:
           type: string
-          description: Time this activity attempt was first scheduled. Preserved across handoff retries.
+          description: |-
+            Time the current activity task was scheduled.
+             With handoff options, this is the scheduling time of the task that opened the current
+             start-to-close window. It stays fixed across handoff retries within that window.
           format: date-time
         startedTime:
           type: string
-          description: Time this activity attempt first started. Preserved across handoff retries.
+          description: |-
+            Time a worker picked up the current activity task.
+             With handoff options, this is when the current start-to-close window began.
+             Handoff retries within that window keep the same timestamp.
           format: date-time
         attempt:
           type: integer
@@ -17687,8 +17685,8 @@ components:
           type: string
           description: |-
             Indicates how long the caller is willing to wait for an activity completion. Limits how long
-             retries will be attempted. Either this or `start_to_close_timeout` must be specified,
-             unless `StartActivityExecutionRequest.handoff_options` provides both phase timeouts.
+             retries will be attempted. Either this timeout or `start_to_close_timeout` must be positive
+             unless both handoff phase timeouts are positive.
 
              (-- api-linter: core::0140::prepositions=disabled
                  aip.dev/not-precedent: "to" is used to indicate interval. --)
@@ -17707,9 +17705,9 @@ components:
           type: string
           description: |-
             Maximum time an activity is allowed to execute after being picked up by a worker. This
-             timeout is always retryable. Either this or `schedule_to_close_timeout` must be specified,
-             unless `StartActivityExecutionRequest.handoff_options` provides both phase timeouts. See
-             `ActivityOptions.start_to_close_timeout`.
+             timeout is always retryable. Either this timeout or `schedule_to_close_timeout` must be positive
+             unless both handoff phase timeouts are positive. See `ActivityOptions.start_to_close_timeout`
+             for timing and zero-value behavior with handoff options.
 
              (-- api-linter: core::0140::prepositions=disabled
                  aip.dev/not-precedent: "to" is used to indicate interval. --)
@@ -17803,7 +17801,9 @@ components:
         handoffOptions:
           allOf:
             - $ref: '#/components/schemas/HandoffOptions'
-          description: Two-phase timeout and retry settings.
+          description: |-
+            Enables two-phase timeouts and retries when set, including when empty.
+             See `ActivityOptions.handoff_options` for timeout normalization.
     StartActivityExecutionResponse:
       type: object
       properties:

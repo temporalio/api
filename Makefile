@@ -135,7 +135,7 @@ buf-lint: $(STAMPDIR)/buf-dep-prune
 	(cd $(PROTO_ROOT) && buf lint)
 
 buf-breaking:
-	@printf $(COLOR) "Run buf breaking changes check..."
+	@printf $(COLOR) "Running buf breaking changes check against $(BUF_BREAKING_AGAINST) "
 	@(cd $(PROTO_ROOT) && buf breaking --against '$(BUF_BREAKING_AGAINST)')
 
 nexus-rpc-yaml: nexus-rpc-yaml-install

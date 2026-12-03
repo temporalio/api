@@ -237,6 +237,10 @@ message StartWorkflowExecutionRequest {
     // Used only when eager execution is accepted.
     Capabilities eager_worker_capabilities = 33;
 
+    // Experimental. Use the worker's heartbeat lease for Workflow Tasks processed by
+    // workers that support it. Other workers use the configured Workflow Task timeout.
+    bool use_workflow_task_lease = 34;
+
     message Capabilities {
         // Experimental. Whether this worker supports Workflow heartbeat notifications.
         bool supports_workflow_heartbeat_notification = 1;
@@ -328,6 +332,10 @@ message PollWorkflowTaskQueueRequest {
     message Capabilities {
         // Experimental. Whether this worker supports Workflow heartbeat notifications.
         bool supports_workflow_heartbeat_notification = 1;
+
+        // Experimental. Whether this worker supports renewing Workflow Task leases via
+        // RecordWorkerHeartbeat and receiving notifications for leased tasks.
+        bool supports_workflow_task_leases = 2;
     }
 
     // Deprecated. Use deployment_options instead.
@@ -425,6 +433,10 @@ message PollWorkflowTaskQueueResponse {
     // no format has been selected yet; an older completed task means LEGACY.
     // This lets workers using incremental history retain the established mode.
     temporal.api.enums.v1.WorkflowHistoryFormat workflow_history_format = 20;
+    // Experimental. Whether the worker's heartbeat lease applies to this attempt.
+    // RecordWorkerHeartbeat renews the lease for all attempts bound to the reporting worker.
+    // If false, the configured Workflow Task timeout applies.
+    bool workflow_task_lease_enabled = 21;
 }
 
 message RespondWorkflowTaskCompletedRequest {
@@ -1023,6 +1035,10 @@ message SignalWithStartWorkflowExecutionRequest {
     // Experimental.
     // Time-skipping configuration. If not set, time skipping is disabled.
     temporal.api.common.v1.TimeSkippingConfig time_skipping_config = 27;
+
+    // Experimental. Use the worker's heartbeat lease for Workflow Tasks processed by
+    // workers that support it. Applies only when a new workflow execution is started.
+    bool use_workflow_task_lease = 28;
 }
 
 message SignalWithStartWorkflowExecutionResponse {
@@ -3094,6 +3110,8 @@ message RecordWorkerHeartbeatRequest {
     // The identity of the client who initiated this request.
     string identity = 2;
 
+    // Reports the workers in this group. A heartbeat renews the worker's lease for all
+    // Workflow Task attempts bound to its worker instance key.
     repeated temporal.api.worker.v1.WorkerHeartbeat worker_heartbeat = 3;
 
     // Resource ID for routing. Contains the worker grouping key.
@@ -3101,7 +3119,6 @@ message RecordWorkerHeartbeatRequest {
 }
 
 message RecordWorkerHeartbeatResponse {
-
 }
 
 message ListWorkersRequest {

@@ -11908,7 +11908,8 @@
           "items": {
             "type": "object",
             "$ref": "#/definitions/v1WorkerHeartbeat"
-          }
+          },
+          "description": "Reports the workers in this group. A heartbeat renews the worker's lease for all\nWorkflow Task attempts bound to its worker instance key."
         },
         "resourceId": {
           "type": "string",
@@ -12517,6 +12518,10 @@
         "timeSkippingConfig": {
           "$ref": "#/definitions/v1TimeSkippingConfig",
           "description": "Experimental.\nTime-skipping configuration. If not set, time skipping is disabled."
+        },
+        "useWorkflowTaskLease": {
+          "type": "boolean",
+          "description": "Experimental. Use the worker's heartbeat lease for Workflow Tasks processed by\nworkers that support it. Applies only when a new workflow execution is started."
         }
       }
     },
@@ -12955,6 +12960,10 @@
         "eagerWorkerCapabilities": {
           "$ref": "#/definitions/v1StartWorkflowExecutionRequestCapabilities",
           "description": "Experimental. SDK capabilities of the worker processing the eager Workflow Task.\nUsed only when eager execution is accepted."
+        },
+        "useWorkflowTaskLease": {
+          "type": "boolean",
+          "description": "Experimental. Use the worker's heartbeat lease for Workflow Tasks processed by\nworkers that support it. Other workers use the configured Workflow Task timeout."
         }
       }
     },
@@ -16590,6 +16599,10 @@
         "serverScaledProviderCloudRun": {
           "type": "boolean",
           "description": "True if the server supports the Cloud Run compute provider for\nserver-scaled deployments. Dependent on server version and the\nprovider being enabled via server configuration."
+        },
+        "workflowCommandsAndEvents": {
+          "type": "boolean",
+          "description": "The server supports worker-selected workflow history format and\nordered commands_and_events completions with local timing."
         }
       },
       "description": "System capability details."
@@ -18840,6 +18853,14 @@
         "pollerGroupsInfo": {
           "$ref": "#/definitions/v1PollerGroupsInfo",
           "description": "The weighted, versioned list of poller groups IDs that client should use for future polls to\nthis task queue. Client should ignore this if it has already applied a snapshot with a\nversion greater than or equal to `poller_groups_info.version`. Client is expected to:\n  1. Maintain minimum number of pollers no less than the number of groups.\n  2. Try to assign the next poll to a group without any pending polls,\n  3. If every group has some pending polls, assign the next poll to a group randomly\n    according to the weights."
+        },
+        "workflowHistoryFormat": {
+          "$ref": "#/definitions/v1WorkflowHistoryFormat",
+          "description": "History format selected by this execution's worker. Unspecified means\nno format has been selected yet; an older completed task means LEGACY.\nThis lets workers using incremental history retain the established mode."
+        },
+        "workflowTaskLeaseEnabled": {
+          "type": "boolean",
+          "description": "Experimental. Whether the worker's heartbeat lease applies to this attempt.\nRecordWorkerHeartbeat renews the lease for all attempts bound to the reporting worker.\nIf false, the configured Workflow Task timeout applies."
         }
       }
     },
@@ -22431,6 +22452,10 @@
         "propagatedNexusSerializationContext": {
           "$ref": "#/definitions/v1PropagatedSerializationContext",
           "description": "Serialization context propagated from the Nexus caller that started this workflow."
+        },
+        "useWorkflowTaskLease": {
+          "type": "boolean",
+          "description": "Experimental. Workflow Task attempts may use the processing worker's heartbeat lease."
         }
       },
       "title": "Always the first event in workflow history"
@@ -22639,6 +22664,16 @@
       },
       "description": "Holds all the information about worker versioning for a particular workflow execution.\nExperimental. Versioning info is experimental and might change in the future."
     },
+    "v1WorkflowHistoryFormat": {
+      "type": "string",
+      "enum": [
+        "WORKFLOW_HISTORY_FORMAT_UNSPECIFIED",
+        "WORKFLOW_HISTORY_FORMAT_LEGACY",
+        "WORKFLOW_HISTORY_FORMAT_COMMANDS_AND_EVENTS"
+      ],
+      "default": "WORKFLOW_HISTORY_FORMAT_UNSPECIFIED",
+      "description": "The history ordering and Workflow Task completion protocol selected by the\nworker on its first successful Workflow Task completion. The server retains\nthe choice for later tasks in the execution and across ContinueAsNew.\n\n - WORKFLOW_HISTORY_FORMAT_UNSPECIFIED: Existing histories and completions without this field use LEGACY.\n - WORKFLOW_HISTORY_FORMAT_COMMANDS_AND_EVENTS: Workflow Tasks complete with an ordered commands_and_events stream."
+    },
     "v1WorkflowIdConflictPolicy": {
       "type": "string",
       "enum": [
@@ -22832,6 +22867,10 @@
         "deploymentVersion": {
           "$ref": "#/definitions/v1WorkerDeploymentVersion",
           "description": "The Worker Deployment Version that completed this task. Must be set if `versioning_behavior`\nis set. This value updates workflow execution's `versioning_info.deployment_version`."
+        },
+        "workflowHistoryFormat": {
+          "$ref": "#/definitions/v1WorkflowHistoryFormat",
+          "description": "History format used for this completion. The first successful completion\nselects the format for the execution; later completions retain it.\nUnspecified on older completions means legacy. Readers of a new-format\ntask must account for command events before this completion event."
         }
       }
     },

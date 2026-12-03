@@ -12836,6 +12836,11 @@ components:
             True if the server supports the Cloud Run compute provider for
              server-scaled deployments. Dependent on server version and the
              provider being enabled via server configuration.
+        workflowCommandsAndEvents:
+          type: boolean
+          description: |-
+            The server supports worker-selected workflow history format and
+             ordered commands_and_events completions with local timing.
       description: System capability details.
     GetWorkerBuildIdCompatibilityResponse:
       type: object
@@ -15126,6 +15131,23 @@ components:
                2. Try to assign the next poll to a group without any pending polls,
                3. If every group has some pending polls, assign the next poll to a group randomly
                  according to the weights.
+        workflowHistoryFormat:
+          enum:
+            - WORKFLOW_HISTORY_FORMAT_UNSPECIFIED
+            - WORKFLOW_HISTORY_FORMAT_LEGACY
+            - WORKFLOW_HISTORY_FORMAT_COMMANDS_AND_EVENTS
+          type: string
+          description: |-
+            History format selected by this execution's worker. Unspecified means
+             no format has been selected yet; an older completed task means LEGACY.
+             This lets workers using incremental history retain the established mode.
+          format: enum
+        workflowTaskLeaseEnabled:
+          type: boolean
+          description: |-
+            Experimental. Whether the worker's heartbeat lease applies to this attempt.
+             RecordWorkerHeartbeat renews the lease for all attempts bound to the reporting worker.
+             If false, the configured Workflow Task timeout applies.
     PollerGroupInfo:
       type: object
       properties:
@@ -15526,6 +15548,9 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/WorkerHeartbeat'
+          description: |-
+            Reports the workers in this group. A heartbeat renews the worker's lease for all
+             Workflow Task attempts bound to its worker instance key.
         resourceId:
           type: string
           description: Resource ID for routing. Contains the worker grouping key.
@@ -17263,6 +17288,11 @@ components:
           description: |-
             Experimental.
              Time-skipping configuration. If not set, time skipping is disabled.
+        useWorkflowTaskLease:
+          type: boolean
+          description: |-
+            Experimental. Use the worker's heartbeat lease for Workflow Tasks processed by
+             workers that support it. Applies only when a new workflow execution is started.
     SignalWithStartWorkflowExecutionResponse:
       type: object
       properties:
@@ -18013,6 +18043,11 @@ components:
           description: |-
             Experimental. SDK capabilities of the worker processing the eager Workflow Task.
              Used only when eager execution is accepted.
+        useWorkflowTaskLease:
+          type: boolean
+          description: |-
+            Experimental. Use the worker's heartbeat lease for Workflow Tasks processed by
+             workers that support it. Other workers use the configured Workflow Task timeout.
     StartWorkflowExecutionRequest_Capabilities:
       type: object
       properties:
@@ -21101,6 +21136,9 @@ components:
           allOf:
             - $ref: '#/components/schemas/PropagatedSerializationContext'
           description: Serialization context propagated from the Nexus caller that started this workflow.
+        useWorkflowTaskLease:
+          type: boolean
+          description: Experimental. Workflow Task attempts may use the processing worker's heartbeat lease.
       description: Always the first event in workflow history
     WorkflowExecutionTerminatedEventAttributes:
       type: object
@@ -21562,6 +21600,18 @@ components:
           description: |-
             The Worker Deployment Version that completed this task. Must be set if `versioning_behavior`
              is set. This value updates workflow execution's `versioning_info.deployment_version`.
+        workflowHistoryFormat:
+          enum:
+            - WORKFLOW_HISTORY_FORMAT_UNSPECIFIED
+            - WORKFLOW_HISTORY_FORMAT_LEGACY
+            - WORKFLOW_HISTORY_FORMAT_COMMANDS_AND_EVENTS
+          type: string
+          description: |-
+            History format used for this completion. The first successful completion
+             selects the format for the execution; later completions retain it.
+             Unspecified on older completions means legacy. Readers of a new-format
+             task must account for command events before this completion event.
+          format: enum
     WorkflowTaskCompletedMetadata:
       type: object
       properties:

@@ -3863,6 +3863,12 @@ message WorkflowTaskCommandOrEvent {
     // Offsets in the stream must be nonnegative and nondecreasing; zero is a
     // valid offset and is represented by a present zero Duration.
     google.protobuf.Duration elapsed_since_task_delivery = 3;
+
+    // For a RequestCancelActivityTask command targeting an Activity started speculatively
+    // in this stream, use the one-based position of its preceding ScheduleActivityTask
+    // command and leave the command's scheduled_event_id unset. An Activity scheduled
+    // in a previous Workflow Task is addressed by its history event ID as usual.
+    int64 cancel_activity_scheduled_command_position = 4;
 }
 
 // An unfinished activity scheduled by a command in the same completion.
@@ -3878,6 +3884,8 @@ message PendingActivityHandoff {
     // A running attempt stays with the local worker until completion or timeout.
     // The server returns its task token via activity_tasks; Core attaches that
     // token to the already-running activity without starting it again.
+    // If cancellation was requested in the stream, it remains pending after handoff.
+    // An idle attempt cannot be handed off with cancellation pending.
     // Otherwise the server dispatches the next attempt according to its retry schedule.
     bool running_locally = 7;
     reserved 4, 6, 8, 9, 10;

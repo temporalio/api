@@ -4,11 +4,16 @@ $(VERBOSE).SILENT:
 ############################# Main targets #############################
 ci-build: install proto http-api-docs
 
+.PHONY: stable-api stable-api-test
+
 # Install dependencies.
 install: grpc-install api-linter-install buf-install
 
 # Run all linters and compile proto files.
 proto: grpc http-api-docs nexus-rpc-yaml system-nexus-wit
+
+# Generate the stable schema before targets read it, including parallel builds.
+go-grpc http-api-docs api-linter resource-id-lint buf-lint buf-breaking nexus-rpc-yaml system-nexus-wit: stable-api
 ########################################################################
 
 ##### Variables ######
@@ -25,7 +30,8 @@ STAMPDIR := .stamp
 COLOR := "\e[1;36m%s\e[0m\n"
 
 PROTO_ROOT := .
-PROTO_FILES = $(shell find temporal -name "*.proto")
+PROTO_FILES = $(shell find temporal/api -name "*.proto")
+PROTO_FILES_NEXT = $(shell find temporal/api_next -name "*.proto")
 PROTO_DIRS = $(sort $(dir $(PROTO_FILES)))
 PROTO_OUT := .gen
 PROTO_IMPORTS = \
@@ -41,6 +47,15 @@ BUF_BREAKING_AGAINST ?= https://github.com/temporalio/api.git\#branch=main
 $(PROTO_OUT):
 	mkdir $(PROTO_OUT)
 
+stable-api:
+	bash scripts/stable-api.sh $(CURDIR)
+
+stable-api-test:
+	printf $(COLOR) "Run generate-stable tests..."
+	@cd cmd/generate-stable-protos/ && go test ./...
+	printf $(COLOR) "Check that both Buf modules exclude fixture protos..."
+	files=$$(buf ls-files && buf ls-files --config buf.next.yaml) && ! grep '^cmd/' <<<"$$files"
+
 ##### Compile proto files for go #####
 grpc: buf-lint api-linter resource-id-lint buf-breaking clean go-grpc fix-path
 
@@ -50,7 +65,9 @@ go-grpc: clean $(PROTO_OUT)
 		--root=$(PROTO_ROOT) \
 		--output=$(PROTO_OUT) \
 		--exclude=internal \
+		--exclude=cmd \
 		--exclude=proto/api/google \
+		--exclude=temporal/api_next \
 		-I $(PROTO_ROOT) \
 		-p go-grpc_out=$(PROTO_PATHS) \
 		-p grpc-gateway_out=allow_patch_feature=false,$(PROTO_PATHS) \
@@ -106,9 +123,13 @@ sync-nexus-annotations:
 	buf export buf.build/temporalio/nexus-annotations --output .
 
 ##### Linters #####
+API_LINTER_FMT = 'map(select(.problems != []) | . as $$file | .problems[] | {rule: .rule_doc_uri, location: "\($$file.file_path):\(.location.start_position.line_number)"}) | group_by(.rule) | .[] | .[0].rule + ":\n" + (map("\t" + .location) | join("\n"))'
+
 api-linter:
-	printf $(COLOR) "Run api-linter..."
-	@api-linter --set-exit-status $(PROTO_IMPORTS) --config $(PROTO_ROOT)/api-linter.yaml --output-format json $(PROTO_FILES) | gojq -r 'map(select(.problems != []) | . as $$file | .problems[] | {rule: .rule_doc_uri, location: "\($$file.file_path):\(.location.start_position.line_number)"}) | group_by(.rule) | .[] | .[0].rule + ":\n" + (map("\t" + .location) | join("\n"))'
+	printf $(COLOR) "Run api-linter on temporal/api_next..."
+	@api-linter --set-exit-status $(PROTO_IMPORTS) --config $(PROTO_ROOT)/api-linter.yaml --output-format json $(PROTO_FILES_NEXT) | gojq -r $(API_LINTER_FMT)
+	printf $(COLOR) "Run api-linter on temporal/api..."
+	@api-linter --set-exit-status $(PROTO_IMPORTS) --config $(PROTO_ROOT)/api-linter.yaml --output-format json $(PROTO_FILES) | gojq -r $(API_LINTER_FMT)
 
 # Every RPC needs a temporal-resource-id request_header annotation for routing, or an entry in
 # cmd/protoc-gen-resource-id-lint/exemptions.go.
@@ -125,7 +146,7 @@ resource-id-lint-install:
 $(STAMPDIR):
 	mkdir $@
 
-$(STAMPDIR)/buf-dep-prune: $(STAMPDIR) buf.yaml
+$(STAMPDIR)/buf-dep-prune: $(STAMPDIR) buf.yaml | stable-api
 	printf $(COLOR) "Pruning buf module"
 	buf dep prune
 	touch $@
@@ -135,8 +156,12 @@ buf-lint: $(STAMPDIR)/buf-dep-prune
 	(cd $(PROTO_ROOT) && buf lint)
 
 buf-breaking:
-	@printf $(COLOR) "Running buf breaking changes check against $(BUF_BREAKING_AGAINST) "
+	@printf $(COLOR) "Check stable API for breaking changes against $(BUF_BREAKING_AGAINST)..."
 	@(cd $(PROTO_ROOT) && buf breaking --against '$(BUF_BREAKING_AGAINST)')
+	@printf $(COLOR) "Check api_next for breaking changes against the stable API in $(BUF_BREAKING_AGAINST)..."
+	@(cd $(PROTO_ROOT) && buf breaking --config buf.next.yaml --against '$(BUF_BREAKING_AGAINST)' --against-config buf.yaml)
+	@printf $(COLOR) "Check api_next for breaking changes against api_next in $(BUF_BREAKING_AGAINST)..."
+	@(cd $(PROTO_ROOT) && bash scripts/check-api-next-breaking.sh '$(BUF_BREAKING_AGAINST)')
 
 nexus-rpc-yaml: nexus-rpc-yaml-install
 	printf $(COLOR) "Generate nexus/temporal-proto-models-nexusrpc.yaml..."

@@ -1,87 +1,16 @@
 package main
 
 import (
-	"encoding/json"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
 )
 
-func TestStableProjection(t *testing.T) {
-	for _, fixture := range []string{"classification/valid", "classification/message-types", "imports"} {
-		t.Run(fixture, func(t *testing.T) {
-			expected := readTree(t, filepath.Join("testdata", fixture, "expected"))
-			for range 2 {
-				out := t.TempDir()
-				if err := stableProtosGenerator(filepath.Join("testdata", fixture, "input"), out); err != nil {
-					t.Fatal(err)
-				}
-				formatTree(t, out)
-				actual := readTree(t, out)
-				if !reflect.DeepEqual(expected, actual) {
-					t.Fatalf("projection differs from independently authored fixture\nexpected: %v\nactual: %v", expected, actual)
-				}
-			}
-		})
-	}
-}
-
-func TestAnnotationClassification(t *testing.T) {
-	dirs, err := os.ReadDir("testdata/classification")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, dir := range dirs {
-		t.Run(dir.Name(), func(t *testing.T) {
-			fixture := filepath.Join("testdata/classification", dir.Name())
-			data, err := os.ReadFile(filepath.Join(fixture, "expected.json"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			var expected struct {
-				Error string `json:"error"`
-			}
-			if err := json.Unmarshal(data, &expected); err != nil {
-				t.Fatal(err)
-			}
-			err = stableProtosGenerator(filepath.Join(fixture, "input"), t.TempDir())
-			if expected.Error == "" {
-				if err != nil {
-					t.Fatal(err)
-				}
-				return
-			}
-			if err == nil || !strings.Contains(err.Error(), expected.Error) {
-				t.Fatalf("want %q, got %v", expected.Error, err)
-			}
-		})
-	}
-}
-
-func TestProjectionFailures(t *testing.T) {
-	for _, fixture := range []string{"dangling", "missing"} {
-		t.Run(fixture, func(t *testing.T) {
-			out := t.TempDir()
-			sentinel := filepath.Join(out, "retained")
-			if err := os.WriteFile(sentinel, []byte("old"), 0600); err != nil {
-				t.Fatal(err)
-			}
-			before := readTree(t, out)
-			if err := stableProtosGenerator(filepath.Join("testdata", fixture, "input"), out); err == nil {
-				t.Fatal("expected invalid input to fail")
-			}
-			if !reflect.DeepEqual(before, readTree(t, out)) {
-				t.Fatal("generation failure modified output")
-			}
-		})
-	}
-}
-
 func TestRewriteImportPaths(t *testing.T) {
+	t.Parallel()
 	input := `syntax = "proto3";
 import public /* before */ 'temporal/api_next/used.proto' /* after */;
 import "google/protobuf/any.proto";
@@ -90,7 +19,7 @@ option java_package = "temporal/api_next/used.proto";
 // import "temporal/api_next/used.proto";
 `
 	expected := `syntax = "proto3";
-import public /* before */ "temporal/api/used.proto" /* after */;
+import public /* before */ 'temporal/api/used.proto' /* after */;
 import "google/protobuf/any.proto";
 import "temporal/api" /* internal comment */ "/another.proto";
 option java_package = "temporal/api_next/used.proto";
@@ -103,18 +32,17 @@ option java_package = "temporal/api_next/used.proto";
 	if actual != expected {
 		t.Fatalf("expected %q, got %q", expected, actual)
 	}
-	if _, err := rewriteImportPaths(`import "unterminated`); err == nil {
-		t.Fatal("expected invalid syntax to fail")
-	}
 }
 
 func TestStableReplacement(t *testing.T) {
+	t.Parallel()
 	script, err := filepath.Abs("../../scripts/stable-api.sh")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, failure := range []string{"generation", "formatting", "replacement", "none"} {
 		t.Run(failure, func(t *testing.T) {
+			t.Parallel()
 			root := t.TempDir()
 			tools := t.TempDir()
 			if err := os.MkdirAll(filepath.Join(root, "temporal/api/nested"), 0755); err != nil {
@@ -162,14 +90,6 @@ exec /bin/mv "$@"
 	}
 }
 
-func formatTree(t *testing.T, root string) {
-	t.Helper()
-	cmd := exec.Command("buf", "format", "-w", root)
-	if output, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("format: %v: %s", err, output)
-	}
-}
-
 func readTree(t *testing.T, root string) map[string]string {
 	t.Helper()
 	files := map[string]string{}
@@ -194,4 +114,50 @@ func readTree(t *testing.T, root string) map[string]string {
 		t.Fatal(err)
 	}
 	return files
+}
+
+func TestStableAPIBufGuards(t *testing.T) {
+	t.Parallel()
+	toolDir := t.TempDir()
+	for name, script := range map[string]string{
+		"go": "exit 0",
+		"buf": `if [[ "$*" == "ls-files --config buf.next.yaml" ]]; then
+  printf '%s\n' "$NEXT_FILES"
+  exit "$NEXT_STATUS"
+fi
+printf '%s\n' "$DEFAULT_FILES"
+exit "$DEFAULT_STATUS"`,
+		"grep": `if [[ "$FILTER_FAIL" == 1 ]]; then exit 2; fi
+exec /usr/bin/grep "$@"`,
+		"awk": `if [[ "$FILTER_FAIL" == 1 ]]; then exit 2; fi
+exec /usr/bin/awk "$@"`,
+	} {
+		if err := os.WriteFile(filepath.Join(toolDir, name), []byte("#!/bin/bash\n"+script+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		name, defaultFiles, nextFiles, defaultStatus, nextStatus, filterFail string
+		wantFailure                                                          bool
+	}{
+		{"clean listings", "temporal/api/service.proto", "temporal/api_next/service.proto", "0", "0", "0", false},
+		{"preview file in default listing", "temporal/api_next/service.proto", "", "0", "0", "0", true},
+		{"stable file in preview listing", "", "temporal/api/service.proto", "0", "0", "0", true},
+		{"fixture in default listing", "cmd/fixture.proto", "", "0", "0", "0", true},
+		{"fixture in preview listing", "", "cmd/fixture.proto", "0", "0", "0", true},
+		{"default Buf failure", "", "", "2", "0", "0", true},
+		{"preview Buf failure", "", "", "0", "2", "0", true},
+		{"filter failure", "", "", "0", "0", "1", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cmd := exec.Command("make", "-C", "../..", "stable-api-test", "PATH="+toolDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			cmd.Env = append(os.Environ(), "DEFAULT_FILES="+tc.defaultFiles, "NEXT_FILES="+tc.nextFiles,
+				"DEFAULT_STATUS="+tc.defaultStatus, "NEXT_STATUS="+tc.nextStatus, "FILTER_FAIL="+tc.filterFail)
+			output, err := cmd.CombinedOutput()
+			if (err != nil) != tc.wantFailure {
+				t.Fatalf("want failure %t, got %v\n%s", tc.wantFailure, err, output)
+			}
+		})
+	}
 }

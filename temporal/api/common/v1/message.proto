@@ -472,28 +472,21 @@ message OnConflictOptions {
 //
 // Time skipping is automatic and per-execution.
 //
-// Automatic: when enabled, time skipping advances virtual time to the next upcoming time point specified
-// by the execution while the execution is idle. Time does not skip while there is pending in-flight work.
-// For workflows, time points include workflow start delays, user timers, and Workflow and Activity retry backoff.
-// In-flight work includes Workflow Tasks, Activities, child workflows, Nexus operations, and signal/cancel
-// external workflow operations.
+// Automatic: when enabled, time skipping advances virtual time to the next upcoming time point in the
+// execution while the execution is idle. Time does not skip while there is pending in-flight work.
 // A fast-forward target is also subject to automatic time-skipping rules: it does not force the clock to
 // advance past in-flight work. It only provides a target time to skip to when possible. Once the target
 // is reached, time skipping is disabled entirely for that execution.
-//
 // Currently unsupported: forceful manual time skipping that directly advances virtual time by a specified
 // duration while work is in flight.
 //
-// Per-execution: executions have isolated virtual clocks, with no shared clock across
-// executions. Holding time skipping for one execution does not hold time skipping for another, and advancing
-// one execution's clock does not advance another's. For workflows, an execution is a chain of runs including
-// retries, cron, and continue-as-new; those runs share the execution's virtual clock.
+// Per-execution: executions have isolated virtual clocks and time-skipping progress.
+// Holding time skipping for one execution does not hold time skipping for another, and advancing
+// one execution's clock does not advance another's.
+// For workflows, an execution is a chain of runs including retries, cron, and continue-as-new;
+// those runs share the execution's virtual clock.
 // Transitively related executions (e.g. child workflows or workflows started by a schedule) inherit the
-// starting execution's virtual time as their start time, then advance independently. This inheritance occurs
-// at startup; subsequent advances of the starting execution's clock are not propagated to existing executions.
-// By default, related executions also inherit time-skipping enablement, but not the fast-forward target.
-// Use disable_propagation to disable enablement inheritance, or enable_fast_forward_propagation in
-// fast_forward_config to also propagate the target. Neither flag disables virtual-time inheritance at startup.
+// starting execution's virtual time as their start time, then advance independently.
 //
 // Examples of executions with time skipping:
 // For workflows, an execution is a chain of runs including retries, cron, and continue-as-new.
@@ -507,7 +500,10 @@ message OnConflictOptions {
 // a child workflow inherits the virtual time from the parent execution as its start time.
 //
 // For schedules, in-flight work includes running workflows started by the schedule when the overlap
-// policy is not ALLOW_ALL, active backfills, etc.
+// policy is not ALLOW_ALL, active backfills, etc. Configure fast_forward_config to set a time bound for
+// a schedule's time skipping, so that a recurring schedule does not keep skipping to future actions indefinitely.
+// Workflows started by the schedule inherit the schedule's current virtual time as their start time,
+// then advance independently.
 //
 // Experimental. Might change in the future.
 message TimeSkippingConfig {

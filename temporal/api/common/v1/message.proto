@@ -469,11 +469,17 @@ message OnConflictOptions {
 // Time skipping is automatic: when enabled, it skips time while the execution is idle and has no in-flight work.
 // For workflows, idle waits include workflow start delays, user timers, and retry backoff. For schedules,
 // they include waiting for the next action time, such as the next interval.
-// In-flight workflow work includes Workflow Tasks, Activities, child workflows, Nexus operations, and
-// signal/cancel external workflow operations. Time is not skipped while work is in flight, giving that work
-// a chance to finish without time skipping prematurely triggering its timeouts.
+// Automatic time skipping is paused while there is in-flight work, including Workflow Tasks, Activities,
+// child workflows, Nexus operations, and signal/cancel external workflow operations. This gives the work
+// a chance to finish without unexpectedly firing its timeouts due to time skipping. While time skipping
+// remains enabled, it resumes once the execution becomes idle and no in-flight work remains.
 // Forceful manual time skipping that advances virtual time while work is in flight is currently unsupported.
 // A fast-forward target also respects this restriction; it does not force the clock to advance past in-flight work.
+//
+// For example, consider a workflow that sleeps for a day, runs an Activity, then sleeps for another day.
+// User timers (e.g. workflow.sleep() or workflow.newTimer()) are not in-flight work, so each idle timer wait
+// can be skipped. Automatic time skipping is paused while a Workflow Task or the Activity is in flight,
+// then resumes when the workflow is idle again, subject to its fast-forward target and skip limit.
 //
 // Time skipping is per-execution: executions have isolated virtual clocks, with no shared clock across
 // executions. Holding time skipping for one execution does not hold time skipping for another, and advancing

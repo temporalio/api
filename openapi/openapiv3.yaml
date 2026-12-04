@@ -12689,6 +12689,7 @@ components:
              specific execution you are waiting on.
       description: |-
         Controls a time-skipping fast-forward for an execution.
+         Fast-forwarding is automatic and only skips time when there is no in-flight work; it does not force a clock jump.
          Experimental. Might change in the future.
     FetchWorkerConfigRequest:
       type: object
@@ -18564,6 +18565,15 @@ components:
           format: int32
       description: |-
         The configuration for time skipping of an execution.
+         Time skipping is automatic: when enabled, it skips time while the execution is idle and has no in-flight work.
+         For workflows, idle waits include workflow start delays, user timers, and retry backoff. For schedules,
+         they include waiting for the next action time, such as the next interval.
+         In-flight workflow work includes Workflow Tasks, Activities, child workflows, Nexus operations, and
+         signal/cancel external workflow operations. Time is not skipped while work is in flight, giving that work
+         a chance to finish without time skipping prematurely triggering its timeouts.
+         Forceful manual time skipping that advances virtual time while work is in flight is currently unsupported.
+         A fast-forward target also respects this restriction; it does not force the clock to advance past in-flight work.
+
          Time skipping is per-execution: executions have isolated virtual clocks, with no shared clock across
          executions. Holding time skipping for one execution does not hold time skipping for another, and advancing
          one execution's clock does not advance another's. For workflows, an execution is a chain of runs including
@@ -18575,19 +18585,10 @@ components:
          Use disable_propagation to disable enablement inheritance, or enable_fast_forward_propagation in
          fast_forward_config to also propagate the target. Neither flag disables virtual-time inheritance at startup.
 
-         When time skipping is enabled, virtual time advances automatically whenever there is no in-flight work.
          Options like fast_forward_config, disable_propagation, and max_session_skip_count are provided for granular
          control of the execution's time skipping behavior. See each field's comment for a detailed explanation.
-
-         For workflows:
-         In-flight work includes activities, child workflows, Nexus operations, signal/cancel external workflow operations, etc.
-         User timers are not classified as in-flight work and will be skipped over; the virtual clock may also skip to the
-         time point of the registered fast-forward when there is no in-flight work.
-         Whenever time is skipped, the skip count is incremented by one; max_session_skip_count bounds the number of skips allowed within a single time-skipping session.
-         For child workflows, by default, if the parent execution is skipping time, the child execution will also skip time,
-         but will only inherit the parent's fast-forward target if enable_fast_forward_propagation is set.
-         Setting disable_propagation prevents inheritance of the "enabled" flag; the child still inherits the parent's
-         virtual time as its start time.
+         While idle, the execution may skip to its next timer or the fast-forward target. Each skip increments the
+         skip count; max_session_skip_count bounds the number of skips allowed within a single time-skipping session.
          Experimental. Might change in the future.
     TimeSkippingFastForwardInfo:
       type: object

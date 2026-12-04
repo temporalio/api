@@ -18572,15 +18572,19 @@ components:
         The configuration for time skipping of an execution.
          Time skipping is automatic and per-execution.
 
-         Automatic: when enabled, time skipping advances virtual time while the execution is idle and has no in-flight work.
-         For workflows, idle waits include workflow start delays, user timers, and retry backoff. For schedules,
-         they include waiting for the next action time, such as the next interval.
-         Automatic time skipping is paused while there is in-flight work, including Workflow Tasks, Activities,
-         child workflows, Nexus operations, and signal/cancel external workflow operations. This gives the work
-         a chance to finish without unexpectedly firing its timeouts due to time skipping. While time skipping
-         remains enabled, it resumes once the execution becomes idle and no in-flight work remains.
-         Forceful manual time skipping that advances virtual time while work is in flight is currently unsupported.
-         A fast-forward target also respects this restriction; it does not force the clock to advance past in-flight work.
+         Automatic: when enabled, time skipping advances virtual time to the next upcoming time point specified
+         by the execution while the execution is idle. Time does not skip while there is pending in-flight work.
+         For workflows, time points include workflow start delays, user timers, and Workflow and Activity retry backoff.
+         In-flight work includes Workflow Tasks, Activities, child workflows, Nexus operations, and signal/cancel
+         external workflow operations.
+         For schedules, in-flight work includes active backfill, as well as running workflows started by the
+         schedule when the overlap policy is not ALLOW_ALL.
+         A fast-forward target is also subject to automatic time-skipping rules: it does not force the clock to
+         advance past in-flight work. It only provides a target time to skip to when possible. Once the target
+         is reached, time skipping is disabled entirely for that execution.
+
+         Currently unsupported: forceful manual time skipping that directly advances virtual time by a specified
+         duration while work is in flight.
 
          Per-execution: executions have isolated virtual clocks, with no shared clock across
          executions. Holding time skipping for one execution does not hold time skipping for another, and advancing

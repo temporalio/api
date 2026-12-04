@@ -511,9 +511,11 @@ message RespondWorkflowTaskCompletedRequest {
     // Ordered commands and worker-produced events when the worker selects
     // the COMMANDS_AND_EVENTS history format. Leave commands empty. Several
     // command/result cycles may occur within one polled Workflow Task. The
-    // server inserts its WorkflowTaskCompleted event after the last local
-    // result and before any trailing commands. Pagination and protocol
-    // messages are not supported on this path.
+    // server inserts WorkflowTaskCompleted after worker-produced events,
+    // schedules for pending_activities, positional Activity cancellations, and
+    // Timer starts that can be recorded before completion without reordering
+    // commands. The remaining commands follow WorkflowTaskCompleted. Pagination
+    // is not supported on this path.
     repeated WorkflowTaskCommandOrEvent commands_and_events = 23;
 
     // Snapshot of unfinished activities scheduled in commands_and_events.
@@ -526,8 +528,7 @@ message RespondWorkflowTaskCompletedRequest {
 
     // Monotonic elapsed time from worker receipt of the polled Workflow Task
     // to sending this completion. Required with commands_and_events, including
-    // an empty stream. The server uses it to calculate remaining timer and
-    // retry delays without relying on the worker's wall clock.
+    // an empty stream. The server uses it to validate observed offsets.
     google.protobuf.Duration elapsed_since_task_delivery_at_send = 25;
 
     // The worker's choice of history format for this execution. On its first

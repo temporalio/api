@@ -500,8 +500,15 @@ message RespondWorkflowTaskCompletedRequest {
     // the COMMANDS_AND_EVENTS history format. Leave commands empty. Several
     // command/result cycles may occur within one polled Workflow Task. The
     // server inserts its WorkflowTaskCompleted event after the last local
-    // result and before any trailing commands. Pagination and protocol
-    // messages are not supported on this path.
+    // result and before any trailing commands. When the namespace capability
+    // workflow_task_completion_pagination is true, the stream may be split
+    // across pages: intermediate pages carry only commands_and_events items in
+    // order, and the final page carries the remaining items together with
+    // pending_activities, elapsed_since_task_delivery_at_send and the other
+    // completion fields. The server joins the pages before processing, so
+    // scheduled_command_position refers to the joined stream. A single item
+    // cannot be split across pages. Protocol messages are not supported on
+    // this path.
     repeated WorkflowTaskCommandOrEvent commands_and_events = 23;
 
     // Snapshot of unfinished activities scheduled in commands_and_events.

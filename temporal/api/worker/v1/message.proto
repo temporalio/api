@@ -154,22 +154,52 @@ message WorkerHeartbeat {
 // Activity binding information reported by a worker for automatic activity rescheduling.
 // Reporting this information requires the namespace's automatic_activity_rescheduling capability.
 message WorkerActivityInfo {
-  // An absent or empty delta leaves the worker's bindings unchanged.
-  ActivityBindingDelta delta = 1;
-}
-
-// Identifies a specific activity task attempt.
-message ActivityBinding {
-  bytes activity_task_token = 1;
+  // Unset when this worker has no unacknowledged binding changes.
+  oneof report {
+    TaskBindingDelta delta = 1;
+  }
 }
 
 // Cumulative binding changes since the heartbeat group's last acknowledged version.
-message ActivityBindingDelta {
-  repeated ActivityBinding added = 1;
-  // Retain removals until acknowledged, including removals of unacknowledged additions.
-  // If an attempt appears in both lists, removal takes precedence.
-  // Removing a binding does not complete, fail, or cancel the activity.
-  repeated ActivityBinding removed = 2;
+message TaskBindingDelta {
+  // Applied in order. Includes every change since the last acknowledged version.
+  repeated TaskBinding bindings = 1;
+}
+
+// A change to the set of task attempts bound to a worker. An attempt is bound while the worker
+// is responsible for reporting its outcome. If the worker's heartbeat lease expires while an
+// attempt is bound, the server may fail the attempt without waiting for its timeout, so it can be
+// retried on another worker.
+message TaskBinding {
+  enum Operation {
+    OPERATION_UNSPECIFIED = 0;
+    // The worker received the attempt, from a poll or eager dispatch, whether or not
+    // processing has started.
+    OPERATION_ADD = 1;
+    // The worker is no longer responsible for the attempt's outcome: the server accepted its
+    // result, the server reported the attempt no longer exists, or reporting was handed off
+    // (for example, asynchronous activity completion). A handler returning or a timed-out
+    // result RPC is not enough.
+    OPERATION_REMOVE = 2;
+  }
+
+  Operation operation = 1;
+  // Identifies a specific task attempt.
+  bytes task_token = 2;
+}
+
+// Version information for a RecordWorkerHeartbeat request.
+// Used to handle retries, out-of-order requests, and detect missing state after failover.
+message HeartbeatVersion {
+  // Version of the group's task bindings after applying this request's changes.
+  // The SDK increments it when bindings change and sends the current value otherwise. It never
+  // decreases or resets for the lifetime of the group.
+  // The server ignores changes if it has already saved this version or a newer version.
+  int64 current_version = 1;
+
+  // Opaque token returned by the server as part of the last ACCEPTED response.
+  // The worker sends this back unchanged.
+  bytes last_ack_token = 2;
 }
 
 // Detailed worker information.

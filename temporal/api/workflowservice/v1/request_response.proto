@@ -3068,6 +3068,8 @@ message TriggerWorkflowRuleResponse {
     bool applied = 1;
 }
 
+// Reports heartbeats and task binding changes for a worker group.
+// See the RecordWorkerHeartbeat rpc for the full protocol (ordering, retries, acknowledgment).
 message RecordWorkerHeartbeatRequest {
     // Namespace this worker belongs to.
     string namespace = 1;
@@ -3079,10 +3081,21 @@ message RecordWorkerHeartbeatRequest {
 
     // Resource ID for routing. Contains the worker grouping key.
     string resource_id = 4;
+
+    temporal.api.worker.v1.HeartbeatVersion version = 5;
+
+    // Requested heartbeat timeout shared by all workers in the group.
+    // Unset or zero inherits the namespace default. Positive values request an override.
+    // Negative values disable lease tracking for this group.
+    google.protobuf.Duration heartbeat_timeout = 6;
 }
 
 message RecordWorkerHeartbeatResponse {
+    temporal.api.enums.v1.WorkerHeartbeatStatus status = 1;
 
+    // On ACCEPTED, the token acknowledges the originating request's version.
+    // The SDK sends it back as HeartbeatVersion.last_ack_token on its next request.
+    bytes ack_token = 2;
 }
 
 message ListWorkersRequest {

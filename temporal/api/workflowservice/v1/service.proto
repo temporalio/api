@@ -1565,8 +1565,9 @@ service WorkflowService {
     //
     // Normal flow:
     // - The SDK sends one request at a time.
+    // - Every new request increments HeartbeatVersion.current_version, even without binding changes.
+    //   The version orders both task binding changes and worker metadata.
     // - Each request includes all binding changes since the last acknowledgment, in order.
-    //   HeartbeatVersion.current_version advances only when bindings change.
     // - The server durably saves every change in the request, returns ACCEPTED and a token.
     // - The SDK sends the returned token with its next request. An empty token means nothing
     //   has been acknowledged yet.
@@ -1574,22 +1575,24 @@ service WorkflowService {
     // Timeout or any other retryable error:
     // - The SDK keeps sending heartbeats; there is no retry limit. It may send the next request
     //   sooner than the regular interval, but still one at a time.
-    // - The next request includes changes the server has not acknowledged.
-    //   It may include newer changes too, keeping them in order.
+    // - When building the next request, retain every unacknowledged binding operation in its
+    //   original order and append newer operations. Do not omit an unacknowledged addition
+    //   when appending its removal. Other heartbeat fields use the latest values at send time.
+    // - A rebuilt request uses a new version. An exact retransmission reuses its version and payload.
     //
     // Non-retryable error:
     // - The SDK stops sending task binding reports; heartbeats without them may continue.
     //
-    // Duplicate request or no new changes:
-    // - The server returns success without applying the changes again.
+    // Duplicate request:
+    // - The server returns success without reapplying binding changes or worker metadata.
+    // - A new version without binding changes still updates worker metadata.
     //
     // Out-of-order request:
     // - If a newer version has already been applied, the server ignores the older request's
-    //   changes and returns success.
+    //   binding changes and worker metadata and returns success.
     //
     // Missing state after failover:
-    // - The server uses the token to detect missing changes and makes sure its
-    //   state includes those changes before returning success.
+    // - TODO: define how missing acknowledged changes are recovered before returning ACCEPTED.
     //
     // Heartbeat after lease expiry:
     // - The server creates a new run for the group. This is transparent to the SDK.

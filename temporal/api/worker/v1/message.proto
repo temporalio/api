@@ -147,12 +147,12 @@ message WorkerHeartbeat {
 
   // Cumulative activity binding changes for RecordWorkerHeartbeatRequest's version range.
   // Only sent through RecordWorkerHeartbeat, which acknowledges the reported version.
+  // Only set when the namespace advertises automatic_activity_rescheduling.
   // Omitted from worker visibility responses.
   WorkerActivityInfo activity_info = 27;
 }
 
-// Activity binding information reported by a worker for automatic activity rescheduling.
-// Reporting this information requires the namespace's automatic_activity_rescheduling capability.
+// Activity binding information reported by a worker.
 message WorkerActivityInfo {
   // Unset when this worker has no unacknowledged binding changes.
   oneof report {
@@ -162,7 +162,8 @@ message WorkerActivityInfo {
 
 // Cumulative binding changes since the heartbeat group's last acknowledged version.
 message TaskBindingDelta {
-  // Applied in order. Includes every change since the last acknowledged version.
+  // Applied in order. Retain every unacknowledged operation in its original order and append
+  // newer operations until acknowledged, including removals of unacknowledged additions.
   repeated TaskBinding bindings = 1;
 }
 
@@ -191,10 +192,12 @@ message TaskBinding {
 // Version information for a RecordWorkerHeartbeat request.
 // Used to handle retries, out-of-order requests, and detect missing state after failover.
 message HeartbeatVersion {
-  // Version of the group's task bindings after applying this request's changes.
-  // The SDK increments it when bindings change and sends the current value otherwise. It never
-  // decreases or resets for the lifetime of the group.
-  // The server ignores changes if it has already saved this version or a newer version.
+  // Version of the entire heartbeat request, including task bindings and worker metadata.
+  // The SDK increments it for every new request, even without binding changes. An exact
+  // retransmission reuses the same version and payload. The version never decreases or resets
+  // for the lifetime of the group.
+  // The server ignores binding changes and worker metadata if it has already saved this version
+  // or a newer version.
   int64 current_version = 1;
 
   // Opaque token returned by the server as part of the last ACCEPTED response.

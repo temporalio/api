@@ -19,7 +19,6 @@ import "google/protobuf/timestamp.proto";
 
 import "temporal/api/activity/v1/message.proto";
 import "temporal/api/common/v1/message.proto";
-import "temporal/api/enums/v1/activity.proto";
 import "temporal/api/enums/v1/schedule.proto";
 import "temporal/api/enums/v1/workflow.proto";
 import "temporal/api/workflow/v1/message.proto";
@@ -247,6 +246,16 @@ message ScheduleAction {
     }
 }
 
+// Identifies an execution started by a Schedule within its namespace.
+message ScheduleActionExecution {
+    oneof execution {
+        // A Workflow execution started by the Schedule.
+        temporal.api.common.v1.WorkflowExecution workflow_execution = 1;
+        // A standalone Activity execution started by the Schedule.
+        temporal.api.common.v1.ActivityExecution activity_execution = 2;
+    }
+}
+
 message ScheduleActionResult {
     // Time that the action was taken (according to the schedule, including jitter).
     google.protobuf.Timestamp schedule_time = 1;
@@ -254,32 +263,15 @@ message ScheduleActionResult {
     // Time that the action was taken (real time).
     google.protobuf.Timestamp actual_time = 2;
 
-    // Deprecated. Use workflow_result.execution. Still populated for Workflow actions.
+    // Deprecated. Use execution.workflow_execution. Still populated for Workflow actions.
     temporal.api.common.v1.WorkflowExecution start_workflow_result = 11 [deprecated = true];
 
-    // Deprecated. Use workflow_result.status. Still populated for Workflow actions.
+    // Deprecated. Query the Workflow execution for current status.
+    // Still populated for Workflow actions.
     temporal.api.enums.v1.WorkflowExecutionStatus start_workflow_status = 12 [deprecated = true];
 
-    // Execution reference and recorded status for the action.
-    oneof result {
-        WorkflowScheduleActionResult workflow_result = 13;
-        ActivityScheduleActionResult activity_result = 14;
-    }
-}
-
-// Execution reference and recorded status of a scheduled Workflow.
-// ALLOW_ALL actions retain their start-only status rather than terminal updates.
-message WorkflowScheduleActionResult {
-    temporal.api.common.v1.WorkflowExecution execution = 1;
-    temporal.api.enums.v1.WorkflowExecutionStatus status = 2;
-}
-
-// Execution reference and recorded status of a scheduled standalone Activity.
-// Terminal status is recorded after execution retries finish, except for start-only
-// ALLOW_ALL actions. Status is eventually consistent.
-message ActivityScheduleActionResult {
-    temporal.api.common.v1.ActivityExecution execution = 1;
-    temporal.api.enums.v1.ActivityExecutionStatus status = 2;
+    // Execution started by this action. Populated for Workflow and Activity actions.
+    ScheduleActionExecution execution = 13;
 }
 
 message ScheduleState {
@@ -393,7 +385,7 @@ message ScheduleInfo {
 
     // Currently running executions started by this Schedule.
     // Run IDs identify the originally started executions.
-    repeated temporal.api.common.v1.Execution running_executions = 14;
+    repeated ScheduleActionExecution running_executions = 14;
 }
 
 message Schedule {
@@ -401,10 +393,6 @@ message Schedule {
     ScheduleAction action = 2;
     SchedulePolicies policies = 3;
     ScheduleState state = 4;
-
-    // If true, omit recent_actions and future_action_times from Schedule List views.
-    // Other List fields remain available.
-    bool reduced_list_visibility = 5;
 }
 
 // ScheduleListInfo is an abbreviated set of values from Schedule and ScheduleInfo
@@ -421,10 +409,10 @@ message ScheduleListInfo {
     string notes = 3;
     bool paused = 4;
 
-    // Recent actions. Omitted when reduced_list_visibility is true.
+    // Recent actions, including their execution references.
     repeated ScheduleActionResult recent_actions = 5;
 
-    // Upcoming action times. Omitted when reduced_list_visibility is true.
+    // Upcoming action times.
     repeated google.protobuf.Timestamp future_action_times = 6;
 
     // Size of the schedule's internal state (including payloads) in bytes.
@@ -436,9 +424,6 @@ message ScheduleListInfo {
         WorkflowScheduleActionInfo workflow_info = 8;
         ActivityScheduleActionInfo activity_info = 9;
     }
-
-    // Reflects Schedule.reduced_list_visibility.
-    bool reduced_list_visibility = 11;
 }
 
 // Configuration summary of a Workflow action in Schedule List views.

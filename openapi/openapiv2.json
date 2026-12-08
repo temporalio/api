@@ -4467,7 +4467,7 @@
           },
           {
             "name": "fastForwardId",
-            "description": "Required. Identifies the fast-forward whose completion the caller wants to wait for.\nMust match the `fast_forward_id` set in the execution's TimeSkippingConfig.",
+            "description": "Required. Identifies the fast-forward whose completion the caller wants to wait for.\nMust match `TimeSkippingConfig.fast_forward_config.id` for the execution.",
             "in": "query",
             "required": false,
             "type": "string"
@@ -10052,7 +10052,7 @@
           },
           {
             "name": "fastForwardId",
-            "description": "Required. Identifies the fast-forward whose completion the caller wants to wait for.\nMust match the `fast_forward_id` set in the execution's TimeSkippingConfig.",
+            "description": "Required. Identifies the fast-forward whose completion the caller wants to wait for.\nMust match `TimeSkippingConfig.fast_forward_config.id` for the execution.",
             "in": "query",
             "required": false,
             "type": "string"
@@ -10881,7 +10881,7 @@
         },
         "sourceContext": {
           "$ref": "#/definitions/v1Payload",
-          "description": "There are restrictions on the maxium payload size a single callback can carry, as well as the\ntotal sum of all source context payloads attached to an execution. See dynamic configuration:\n\"callback.nexusHandler.sourceContext.maxSize\", \"callback.nexusHandler.sourceContext.aggregateMaxSize\".",
+          "description": "There are restrictions on the maxium payload size a single callback can carry, as well as the\ntotal sum of all source context payloads attached to an execution. See dynamic configuration:\n\"callback.nexusHandler.sourceContext.maxSize\", \"callback.totalMaxSizePerExecution\".",
           "title": "Arbitrary user-supplied data from the source operation's callsite. (As applicable, not all operations\nsupport attaching context data.)"
         }
       },
@@ -12731,6 +12731,15 @@
         },
         "deleteActivitiesOperation": {
           "$ref": "#/definitions/v1BatchOperationDeleteActivities"
+        },
+        "cancelNexusOperationsOperation": {
+          "$ref": "#/definitions/v1BatchOperationCancelNexusOperations"
+        },
+        "terminateNexusOperationsOperation": {
+          "$ref": "#/definitions/v1BatchOperationTerminateNexusOperations"
+        },
+        "deleteNexusOperationsOperation": {
+          "$ref": "#/definitions/v1BatchOperationDeleteNexusOperations"
         }
       }
     },
@@ -13798,10 +13807,12 @@
       "type": "object",
       "properties": {
         "activityId": {
-          "type": "string"
+          "type": "string",
+          "description": "Activity ID within the namespace."
         },
         "runId": {
-          "type": "string"
+          "type": "string",
+          "description": "Identifies the specific Activity run."
         }
       },
       "description": "Identifies a specific standalone activity execution within a namespace."
@@ -13863,7 +13874,7 @@
         "lastStartedTime": {
           "type": "string",
           "format": "date-time",
-          "description": "Time the last attempt was started."
+          "description": "Time the current attempt started, or the final attempt if the activity has closed; unset while waiting for a retry."
         },
         "attempt": {
           "type": "integer",
@@ -14192,17 +14203,16 @@
       },
       "description": "Configuration summary of an Activity action in Schedule List views."
     },
-    "v1ActivityScheduleActionResult": {
+    "v1ActivitySessionOptions": {
       "type": "object",
       "properties": {
-        "execution": {
-          "$ref": "#/definitions/v1ActivityExecution"
-        },
-        "status": {
-          "$ref": "#/definitions/v1ActivityExecutionStatus"
+        "workflowSession": {
+          "type": "object",
+          "properties": {},
+          "description": "Run in the workflow's current session (on its sticky queue).\nCurrently requires the activity's task queue to be the workflow's,\nand the workflow's worker to service sessions."
         }
       },
-      "description": "Execution reference and recorded status of a scheduled standalone Activity.\nTerminal status is recorded after execution retries finish, except for start-only\nALLOW_ALL actions. Status is eventually consistent."
+      "description": "EXPERIMENTAL. Subject to redesign or removal.\nResolved activity placement. Unset = normal task-queue routing."
     },
     "v1ActivityTaskCancelRequestedEventAttributes": {
       "type": "object",
@@ -14374,6 +14384,10 @@
         "priority": {
           "$ref": "#/definitions/v1Priority",
           "description": "Priority metadata. If this message is not present, or any fields are not\npresent, they inherit the values from the workflow."
+        },
+        "sessionOptions": {
+          "$ref": "#/definitions/v1ActivitySessionOptions",
+          "description": "Preserves the scheduling command's session routing options so activity state\ncan be reconstructed from history."
         }
       }
     },
@@ -14553,6 +14567,20 @@
       },
       "description": "BatchOperationCancelActivities sends cancel requests to a batch of activities.\nKeep the parameter in sync with temporal.api.workflowservice.v1.RequestCancelActivityExecutionRequest."
     },
+    "v1BatchOperationCancelNexusOperations": {
+      "type": "object",
+      "properties": {
+        "identity": {
+          "type": "string",
+          "description": "The identity of the worker/client."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Reason for requesting the cancellation, recorded and available via the DescribeNexusOperationExecution API."
+        }
+      },
+      "description": "BatchOperationCancelNexusOperations sends cancel requests to a batch of Nexus operations.\nKeep the parameter in sync with temporal.api.workflowservice.v1.RequestCancelNexusOperationExecutionRequest."
+    },
     "v1BatchOperationCancellation": {
       "type": "object",
       "properties": {
@@ -14566,6 +14594,10 @@
     "v1BatchOperationDeleteActivities": {
       "type": "object",
       "description": "BatchOperationDeleteActivities sends deletion requests to a batch of activities.\nKeep the parameter in sync with temporal.api.workflowservice.v1.DeleteActivityExecutionRequest."
+    },
+    "v1BatchOperationDeleteNexusOperations": {
+      "type": "object",
+      "description": "BatchOperationDeleteNexusOperations sends deletion requests to a batch of Nexus operations.\nKeep the parameter in sync with temporal.api.workflowservice.v1.DeleteNexusOperationExecutionRequest."
     },
     "v1BatchOperationDeletion": {
       "type": "object",
@@ -14716,6 +14748,20 @@
       },
       "description": "BatchOperationTerminateActivities sends terminate requests to a batch of activities.\nKeep the parameter in sync with temporal.api.workflowservice.v1.TerminateActivityExecutionRequest."
     },
+    "v1BatchOperationTerminateNexusOperations": {
+      "type": "object",
+      "properties": {
+        "identity": {
+          "type": "string",
+          "description": "The identity of the worker/client."
+        },
+        "reason": {
+          "type": "string",
+          "description": "Reason for requesting the termination, recorded in the operation's result failure outcome."
+        }
+      },
+      "description": "BatchOperationTerminateNexusOperations sends terminate requests to a batch of Nexus operations.\nKeep the parameter in sync with temporal.api.workflowservice.v1.TerminateNexusOperationExecutionRequest."
+    },
     "v1BatchOperationTermination": {
       "type": "object",
       "properties": {
@@ -14751,7 +14797,10 @@
         "BATCH_OPERATION_TYPE_RESET_ACTIVITY",
         "BATCH_OPERATION_TYPE_TERMINATE_ACTIVITY",
         "BATCH_OPERATION_TYPE_CANCEL_ACTIVITY",
-        "BATCH_OPERATION_TYPE_DELETE_ACTIVITY"
+        "BATCH_OPERATION_TYPE_DELETE_ACTIVITY",
+        "BATCH_OPERATION_TYPE_TERMINATE_NEXUS_OPERATION",
+        "BATCH_OPERATION_TYPE_CANCEL_NEXUS_OPERATION",
+        "BATCH_OPERATION_TYPE_DELETE_NEXUS_OPERATION"
       ],
       "default": "BATCH_OPERATION_TYPE_UNSPECIFIED",
       "description": " - BATCH_OPERATION_TYPE_TERMINATE: DEPRECATED: Use BATCH_OPERATION_TYPE_TERMINATE_WORKFLOW instead.\n - BATCH_OPERATION_TYPE_CANCEL: DEPRECATED: Use BATCH_OPERATION_TYPE_CANCEL_WORKFLOW instead.\n - BATCH_OPERATION_TYPE_SIGNAL: DEPRECATED: Use BATCH_OPERATION_TYPE_SIGNAL_WORKFLOW instead.\n - BATCH_OPERATION_TYPE_DELETE: DEPRECATED: Use BATCH_OPERATION_TYPE_DELETE_WORKFLOW instead.\n - BATCH_OPERATION_TYPE_RESET: DEPRECATED: Use BATCH_OPERATION_TYPE_RESET_WORKFLOW instead.\n - BATCH_OPERATION_TYPE_UPDATE_EXECUTION_OPTIONS: DEPRECATED: Use BATCH_OPERATION_TYPE_UPDATE_WORKFLOW_EXECUTION_OPTIONS instead."
@@ -15804,7 +15853,7 @@
             "type": "object",
             "$ref": "#/definitions/v1Execution"
           },
-          "title": "Executions is the list of workflow OR standalone activity executions to apply the batch operation"
+          "title": "Executions is the list of workflow, standalone activity, or standalone Nexus operation executions to apply the batch operation"
         }
       }
     },
@@ -16257,7 +16306,7 @@
         "EVENT_TYPE_WORKFLOW_EXECUTION_TIME_SKIPPING_TRANSITIONED"
       ],
       "default": "EVENT_TYPE_UNSPECIFIED",
-      "description": "- EVENT_TYPE_UNSPECIFIED: Place holder and should never appear in a Workflow execution history\n - EVENT_TYPE_WORKFLOW_EXECUTION_STARTED: Workflow execution has been triggered/started\nIt contains Workflow execution inputs, as well as Workflow timeout configurations\n - EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED: Workflow execution has successfully completed and contains Workflow execution results\n - EVENT_TYPE_WORKFLOW_EXECUTION_FAILED: Workflow execution has unsuccessfully completed and contains the Workflow execution error\n - EVENT_TYPE_WORKFLOW_EXECUTION_TIMED_OUT: Workflow execution has timed out by the Temporal Server\nUsually due to the Workflow having not been completed within timeout settings\n - EVENT_TYPE_WORKFLOW_TASK_SCHEDULED: Workflow Task has been scheduled and the SDK client should now be able to process any new history events\n - EVENT_TYPE_WORKFLOW_TASK_STARTED: Workflow Task has started and the SDK client has picked up the Workflow Task and is processing new history events\n - EVENT_TYPE_WORKFLOW_TASK_COMPLETED: Workflow Task has completed\nThe SDK client picked up the Workflow Task and processed new history events\nSDK client may or may not ask the Temporal Server to do additional work, such as:\nEVENT_TYPE_ACTIVITY_TASK_SCHEDULED\nEVENT_TYPE_TIMER_STARTED\nEVENT_TYPE_UPSERT_WORKFLOW_SEARCH_ATTRIBUTES\nEVENT_TYPE_MARKER_RECORDED\nEVENT_TYPE_START_CHILD_WORKFLOW_EXECUTION_INITIATED\nEVENT_TYPE_REQUEST_CANCEL_EXTERNAL_WORKFLOW_EXECUTION_INITIATED\nEVENT_TYPE_SIGNAL_EXTERNAL_WORKFLOW_EXECUTION_INITIATED\nEVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED\nEVENT_TYPE_WORKFLOW_EXECUTION_FAILED\nEVENT_TYPE_WORKFLOW_EXECUTION_CANCELED\nEVENT_TYPE_WORKFLOW_EXECUTION_CONTINUED_AS_NEW\n - EVENT_TYPE_WORKFLOW_TASK_TIMED_OUT: Workflow Task encountered a timeout\nEither an SDK client with a local cache was not available at the time, or it took too long for the SDK client to process the task\n - EVENT_TYPE_WORKFLOW_TASK_FAILED: Workflow Task encountered a failure\nUsually this means that the Workflow was non-deterministic\nHowever, the Workflow reset functionality also uses this event\n - EVENT_TYPE_ACTIVITY_TASK_SCHEDULED: Activity Task was scheduled\nThe SDK client should pick up this activity task and execute\nThis event type contains activity inputs, as well as activity timeout configurations\n - EVENT_TYPE_ACTIVITY_TASK_STARTED: Activity Task has started executing\nThe SDK client has picked up the Activity Task and is processing the Activity invocation\n - EVENT_TYPE_ACTIVITY_TASK_COMPLETED: Activity Task has finished successfully\nThe SDK client has picked up and successfully completed the Activity Task\nThis event type contains Activity execution results\n - EVENT_TYPE_ACTIVITY_TASK_FAILED: Activity Task has finished unsuccessfully\nThe SDK picked up the Activity Task but unsuccessfully completed it\nThis event type contains Activity execution errors\n - EVENT_TYPE_ACTIVITY_TASK_TIMED_OUT: Activity has timed out according to the Temporal Server\nActivity did not complete within the timeout settings\n - EVENT_TYPE_ACTIVITY_TASK_CANCEL_REQUESTED: A request to cancel the Activity has occurred\nThe SDK client will be able to confirm cancellation of an Activity during an Activity heartbeat\n - EVENT_TYPE_ACTIVITY_TASK_CANCELED: Activity has been cancelled\n - EVENT_TYPE_TIMER_STARTED: A timer has started\n - EVENT_TYPE_TIMER_FIRED: A timer has fired\n - EVENT_TYPE_TIMER_CANCELED: A time has been cancelled\n - EVENT_TYPE_WORKFLOW_EXECUTION_CANCEL_REQUESTED: A request has been made to cancel the Workflow execution\n - EVENT_TYPE_WORKFLOW_EXECUTION_CANCELED: SDK client has confirmed the cancellation request and the Workflow execution has been cancelled\n - EVENT_TYPE_REQUEST_CANCEL_EXTERNAL_WORKFLOW_EXECUTION_INITIATED: Workflow has requested that the Temporal Server try to cancel another Workflow\n - EVENT_TYPE_REQUEST_CANCEL_EXTERNAL_WORKFLOW_EXECUTION_FAILED: Temporal Server could not cancel the targeted Workflow\nThis is usually because the target Workflow could not be found\n - EVENT_TYPE_EXTERNAL_WORKFLOW_EXECUTION_CANCEL_REQUESTED: Temporal Server has successfully requested the cancellation of the target Workflow\n - EVENT_TYPE_MARKER_RECORDED: A marker has been recorded.\nThis event type is transparent to the Temporal Server\nThe Server will only store it and will not try to understand it.\n - EVENT_TYPE_WORKFLOW_EXECUTION_SIGNALED: Workflow has received a Signal event\nThe event type contains the Signal name, as well as a Signal payload\n - EVENT_TYPE_WORKFLOW_EXECUTION_TERMINATED: Workflow execution has been forcefully terminated\nThis is usually because the terminate Workflow API was called\n - EVENT_TYPE_WORKFLOW_EXECUTION_CONTINUED_AS_NEW: Workflow has successfully completed and a new Workflow has been started within the same transaction\nContains last Workflow execution results as well as new Workflow execution inputs\n - EVENT_TYPE_START_CHILD_WORKFLOW_EXECUTION_INITIATED: Temporal Server will try to start a child Workflow\n - EVENT_TYPE_START_CHILD_WORKFLOW_EXECUTION_FAILED: Child Workflow execution cannot be started/triggered\nUsually due to a child Workflow ID collision\n - EVENT_TYPE_CHILD_WORKFLOW_EXECUTION_STARTED: Child Workflow execution has successfully started/triggered\n - EVENT_TYPE_CHILD_WORKFLOW_EXECUTION_COMPLETED: Child Workflow execution has successfully completed\n - EVENT_TYPE_CHILD_WORKFLOW_EXECUTION_FAILED: Child Workflow execution has unsuccessfully completed\n - EVENT_TYPE_CHILD_WORKFLOW_EXECUTION_CANCELED: Child Workflow execution has been cancelled\n - EVENT_TYPE_CHILD_WORKFLOW_EXECUTION_TIMED_OUT: Child Workflow execution has timed out by the Temporal Server\n - EVENT_TYPE_CHILD_WORKFLOW_EXECUTION_TERMINATED: Child Workflow execution has been terminated\n - EVENT_TYPE_SIGNAL_EXTERNAL_WORKFLOW_EXECUTION_INITIATED: Temporal Server will try to Signal the targeted Workflow\nContains the Signal name, as well as a Signal payload\n - EVENT_TYPE_SIGNAL_EXTERNAL_WORKFLOW_EXECUTION_FAILED: Temporal Server cannot Signal the targeted Workflow\nUsually because the Workflow could not be found\n - EVENT_TYPE_EXTERNAL_WORKFLOW_EXECUTION_SIGNALED: Temporal Server has successfully Signaled the targeted Workflow\n - EVENT_TYPE_UPSERT_WORKFLOW_SEARCH_ATTRIBUTES: Workflow search attributes should be updated and synchronized with the visibility store\n - EVENT_TYPE_WORKFLOW_EXECUTION_UPDATE_ADMITTED: An update was admitted. Note that not all admitted updates result in this\nevent. See UpdateAdmittedEventOrigin for situations in which this event\nis created.\n - EVENT_TYPE_WORKFLOW_EXECUTION_UPDATE_ACCEPTED: An update was accepted (i.e. passed validation, perhaps because no validator was defined)\n - EVENT_TYPE_WORKFLOW_EXECUTION_UPDATE_REJECTED: This event is never written to history.\n - EVENT_TYPE_WORKFLOW_EXECUTION_UPDATE_COMPLETED: An update completed\n - EVENT_TYPE_WORKFLOW_PROPERTIES_MODIFIED_EXTERNALLY: Some property or properties of the workflow as a whole have changed by non-workflow code.\nThe distinction of external vs. command-based modification is important so the SDK can\nmaintain determinism when using the command-based approach.\n - EVENT_TYPE_ACTIVITY_PROPERTIES_MODIFIED_EXTERNALLY: Some property or properties of an already-scheduled activity have changed by non-workflow code.\nThe distinction of external vs. command-based modification is important so the SDK can\nmaintain determinism when using the command-based approach.\n - EVENT_TYPE_WORKFLOW_PROPERTIES_MODIFIED: Workflow properties modified by user workflow code\n - EVENT_TYPE_NEXUS_OPERATION_SCHEDULED: A Nexus operation was scheduled using a ScheduleNexusOperation command.\n - EVENT_TYPE_NEXUS_OPERATION_STARTED: An asynchronous Nexus operation was started by a Nexus handler.\n - EVENT_TYPE_NEXUS_OPERATION_COMPLETED: A Nexus operation completed successfully.\n - EVENT_TYPE_NEXUS_OPERATION_FAILED: A Nexus operation failed.\n - EVENT_TYPE_NEXUS_OPERATION_CANCELED: A Nexus operation completed as canceled.\n - EVENT_TYPE_NEXUS_OPERATION_TIMED_OUT: A Nexus operation timed out.\n - EVENT_TYPE_NEXUS_OPERATION_CANCEL_REQUESTED: A Nexus operation was requested to be canceled using a RequestCancelNexusOperation command.\n - EVENT_TYPE_WORKFLOW_EXECUTION_OPTIONS_UPDATED: Workflow execution options updated by user.\n - EVENT_TYPE_NEXUS_OPERATION_CANCEL_REQUEST_COMPLETED: A cancellation request for a Nexus operation was successfully delivered to the Nexus handler.\n - EVENT_TYPE_NEXUS_OPERATION_CANCEL_REQUEST_FAILED: A cancellation request for a Nexus operation resulted in an error.\n - EVENT_TYPE_WORKFLOW_EXECUTION_PAUSED: An event that indicates that the workflow execution has been paused.\n - EVENT_TYPE_WORKFLOW_EXECUTION_UNPAUSED: An event that indicates that the previously paused workflow execution has been unpaused.\n - EVENT_TYPE_WORKFLOW_EXECUTION_TIME_SKIPPING_TRANSITIONED: Experimental.\nAn event that indicates time skipping advanced time or was disabled automatically after a bound was reached.",
+      "description": "- EVENT_TYPE_UNSPECIFIED: Place holder and should never appear in a Workflow execution history\n - EVENT_TYPE_WORKFLOW_EXECUTION_STARTED: Workflow execution has been triggered/started\nIt contains Workflow execution inputs, as well as Workflow timeout configurations\n - EVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED: Workflow execution has successfully completed and contains Workflow execution results\n - EVENT_TYPE_WORKFLOW_EXECUTION_FAILED: Workflow execution has unsuccessfully completed and contains the Workflow execution error\n - EVENT_TYPE_WORKFLOW_EXECUTION_TIMED_OUT: Workflow execution has timed out by the Temporal Server\nUsually due to the Workflow having not been completed within timeout settings\n - EVENT_TYPE_WORKFLOW_TASK_SCHEDULED: Workflow Task has been scheduled and the SDK client should now be able to process any new history events\n - EVENT_TYPE_WORKFLOW_TASK_STARTED: Workflow Task has started and the SDK client has picked up the Workflow Task and is processing new history events\n - EVENT_TYPE_WORKFLOW_TASK_COMPLETED: Workflow Task has completed\nThe SDK client picked up the Workflow Task and processed new history events\nSDK client may or may not ask the Temporal Server to do additional work, such as:\nEVENT_TYPE_ACTIVITY_TASK_SCHEDULED\nEVENT_TYPE_TIMER_STARTED\nEVENT_TYPE_UPSERT_WORKFLOW_SEARCH_ATTRIBUTES\nEVENT_TYPE_MARKER_RECORDED\nEVENT_TYPE_START_CHILD_WORKFLOW_EXECUTION_INITIATED\nEVENT_TYPE_REQUEST_CANCEL_EXTERNAL_WORKFLOW_EXECUTION_INITIATED\nEVENT_TYPE_SIGNAL_EXTERNAL_WORKFLOW_EXECUTION_INITIATED\nEVENT_TYPE_WORKFLOW_EXECUTION_COMPLETED\nEVENT_TYPE_WORKFLOW_EXECUTION_FAILED\nEVENT_TYPE_WORKFLOW_EXECUTION_CANCELED\nEVENT_TYPE_WORKFLOW_EXECUTION_CONTINUED_AS_NEW\n - EVENT_TYPE_WORKFLOW_TASK_TIMED_OUT: Workflow Task encountered a timeout\nEither an SDK client with a local cache was not available at the time, or it took too long for the SDK client to process the task\n - EVENT_TYPE_WORKFLOW_TASK_FAILED: Workflow Task encountered a failure\nUsually this means that the Workflow was non-deterministic\nHowever, the Workflow reset functionality also uses this event\n - EVENT_TYPE_ACTIVITY_TASK_SCHEDULED: Activity Task was scheduled\nThe SDK client should pick up this activity task and execute\nThis event type contains activity inputs, as well as activity timeout configurations\n - EVENT_TYPE_ACTIVITY_TASK_STARTED: Activity Task has started executing\nThe SDK client has picked up the Activity Task and is processing the Activity invocation\n - EVENT_TYPE_ACTIVITY_TASK_COMPLETED: Activity Task has finished successfully\nThe SDK client has picked up and successfully completed the Activity Task\nThis event type contains Activity execution results\n - EVENT_TYPE_ACTIVITY_TASK_FAILED: Activity Task has finished unsuccessfully\nThe SDK picked up the Activity Task but unsuccessfully completed it\nThis event type contains Activity execution errors\n - EVENT_TYPE_ACTIVITY_TASK_TIMED_OUT: Activity has timed out according to the Temporal Server\nActivity did not complete within the timeout settings\n - EVENT_TYPE_ACTIVITY_TASK_CANCEL_REQUESTED: A request to cancel the Activity has occurred\nThe SDK client will be able to confirm cancellation of an Activity during an Activity heartbeat\n - EVENT_TYPE_ACTIVITY_TASK_CANCELED: Activity has been cancelled\n - EVENT_TYPE_TIMER_STARTED: A timer has started\n - EVENT_TYPE_TIMER_FIRED: A timer has fired\n - EVENT_TYPE_TIMER_CANCELED: A time has been cancelled\n - EVENT_TYPE_WORKFLOW_EXECUTION_CANCEL_REQUESTED: A request has been made to cancel the Workflow execution\n - EVENT_TYPE_WORKFLOW_EXECUTION_CANCELED: SDK client has confirmed the cancellation request and the Workflow execution has been cancelled\n - EVENT_TYPE_REQUEST_CANCEL_EXTERNAL_WORKFLOW_EXECUTION_INITIATED: Workflow has requested that the Temporal Server try to cancel another Workflow\n - EVENT_TYPE_REQUEST_CANCEL_EXTERNAL_WORKFLOW_EXECUTION_FAILED: Temporal Server could not cancel the targeted Workflow\nThis is usually because the target Workflow could not be found\n - EVENT_TYPE_EXTERNAL_WORKFLOW_EXECUTION_CANCEL_REQUESTED: Temporal Server has successfully requested the cancellation of the target Workflow\n - EVENT_TYPE_MARKER_RECORDED: A marker has been recorded.\nThis event type is transparent to the Temporal Server\nThe Server will only store it and will not try to understand it.\n - EVENT_TYPE_WORKFLOW_EXECUTION_SIGNALED: Workflow has received a Signal event\nThe event type contains the Signal name, as well as a Signal payload\n - EVENT_TYPE_WORKFLOW_EXECUTION_TERMINATED: Workflow execution has been forcefully terminated\nThis is usually because the terminate Workflow API was called\n - EVENT_TYPE_WORKFLOW_EXECUTION_CONTINUED_AS_NEW: Workflow has successfully completed and a new Workflow has been started within the same transaction\nContains last Workflow execution results as well as new Workflow execution inputs\n - EVENT_TYPE_START_CHILD_WORKFLOW_EXECUTION_INITIATED: Temporal Server will try to start a child Workflow\n - EVENT_TYPE_START_CHILD_WORKFLOW_EXECUTION_FAILED: Child Workflow execution cannot be started/triggered\nUsually due to a child Workflow ID collision\n - EVENT_TYPE_CHILD_WORKFLOW_EXECUTION_STARTED: Child Workflow execution has successfully started/triggered\n - EVENT_TYPE_CHILD_WORKFLOW_EXECUTION_COMPLETED: Child Workflow execution has successfully completed\n - EVENT_TYPE_CHILD_WORKFLOW_EXECUTION_FAILED: Child Workflow execution has unsuccessfully completed\n - EVENT_TYPE_CHILD_WORKFLOW_EXECUTION_CANCELED: Child Workflow execution has been cancelled\n - EVENT_TYPE_CHILD_WORKFLOW_EXECUTION_TIMED_OUT: Child Workflow execution has timed out by the Temporal Server\n - EVENT_TYPE_CHILD_WORKFLOW_EXECUTION_TERMINATED: Child Workflow execution has been terminated\n - EVENT_TYPE_SIGNAL_EXTERNAL_WORKFLOW_EXECUTION_INITIATED: Temporal Server will try to Signal the targeted Workflow\nContains the Signal name, as well as a Signal payload\n - EVENT_TYPE_SIGNAL_EXTERNAL_WORKFLOW_EXECUTION_FAILED: Temporal Server cannot Signal the targeted Workflow\nUsually because the Workflow could not be found\n - EVENT_TYPE_EXTERNAL_WORKFLOW_EXECUTION_SIGNALED: Temporal Server has successfully Signaled the targeted Workflow\n - EVENT_TYPE_UPSERT_WORKFLOW_SEARCH_ATTRIBUTES: Workflow search attributes should be updated and synchronized with the visibility store\n - EVENT_TYPE_WORKFLOW_EXECUTION_UPDATE_ADMITTED: An update was admitted. Note that not all admitted updates result in this\nevent. See UpdateAdmittedEventOrigin for situations in which this event\nis created.\n - EVENT_TYPE_WORKFLOW_EXECUTION_UPDATE_ACCEPTED: An update was accepted (i.e. passed validation, perhaps because no validator was defined)\n - EVENT_TYPE_WORKFLOW_EXECUTION_UPDATE_REJECTED: This event is never written to history.\n - EVENT_TYPE_WORKFLOW_EXECUTION_UPDATE_COMPLETED: An update completed\n - EVENT_TYPE_WORKFLOW_PROPERTIES_MODIFIED_EXTERNALLY: Some property or properties of the workflow as a whole have changed by non-workflow code.\nThe distinction of external vs. command-based modification is important so the SDK can\nmaintain determinism when using the command-based approach.\n - EVENT_TYPE_ACTIVITY_PROPERTIES_MODIFIED_EXTERNALLY: Some property or properties of an already-scheduled activity have changed by non-workflow code.\nThe distinction of external vs. command-based modification is important so the SDK can\nmaintain determinism when using the command-based approach.\n - EVENT_TYPE_WORKFLOW_PROPERTIES_MODIFIED: Workflow properties modified by user workflow code\n - EVENT_TYPE_NEXUS_OPERATION_SCHEDULED: A Nexus operation was scheduled using a ScheduleNexusOperation command.\n - EVENT_TYPE_NEXUS_OPERATION_STARTED: An asynchronous Nexus operation was started by a Nexus handler.\n - EVENT_TYPE_NEXUS_OPERATION_COMPLETED: A Nexus operation completed successfully.\n - EVENT_TYPE_NEXUS_OPERATION_FAILED: A Nexus operation failed.\n - EVENT_TYPE_NEXUS_OPERATION_CANCELED: A Nexus operation completed as canceled.\n - EVENT_TYPE_NEXUS_OPERATION_TIMED_OUT: A Nexus operation timed out.\n - EVENT_TYPE_NEXUS_OPERATION_CANCEL_REQUESTED: A Nexus operation was requested to be canceled using a RequestCancelNexusOperation command.\n - EVENT_TYPE_WORKFLOW_EXECUTION_OPTIONS_UPDATED: Workflow execution options updated by user.\n - EVENT_TYPE_NEXUS_OPERATION_CANCEL_REQUEST_COMPLETED: A cancellation request for a Nexus operation was successfully delivered to the Nexus handler.\n - EVENT_TYPE_NEXUS_OPERATION_CANCEL_REQUEST_FAILED: A cancellation request for a Nexus operation resulted in an error.\n - EVENT_TYPE_WORKFLOW_EXECUTION_PAUSED: An event that indicates that the workflow execution has been paused.\n - EVENT_TYPE_WORKFLOW_EXECUTION_UNPAUSED: An event that indicates that the previously paused workflow execution has been unpaused.\n - EVENT_TYPE_WORKFLOW_EXECUTION_TIME_SKIPPING_TRANSITIONED: Experimental.\nAn event that indicates time skipping advanced time or was disabled automatically when the fast-forward completed.",
       "title": "Whenever this list of events is changed do change the function shouldBufferEvent in mutableStateBuilder.go to make sure to do the correct event ordering"
     },
     "v1Execution": {
@@ -16406,10 +16455,14 @@
         },
         "duration": {
           "type": "string",
-          "description": "Fast-forward the current execution by this duration ahead of the current execution time; required field.\nThe duration yields a target time (current execution time + duration), surfaced as `target_time` in\nTimeSkippingFastForwardInfo. Once virtual time reaches that target, the fast-forward completes, time\nskipping is disabled, and no further time is skipped. Time skipping can be resumed either\nby updating the TimeSkippingConfig with a new FastForwardConfig, or by clearing the FastForwardConfig\nto skip through to the end of the execution.\n\nIf this duration exceeds the remaining execution timeout, time will not pass beyond the end\nof the execution, and the fast-forward won't have a chance to complete."
+          "description": "Fast-forward the current execution by this duration ahead of the current execution time; required field.\nThe duration yields a target time (current execution time + duration), surfaced as `target_time` in\nTimeSkippingFastForwardInfo. Once virtual time reaches that target, the fast-forward completes, time\nskipping is disabled, and no further time is skipped. To resume, update TimeSkippingConfig with\nenabled set to true and either a new fast_forward_config or no fast_forward_config to skip through\nto the end of the execution.\n\nIf this duration exceeds the remaining execution timeout, time will not pass beyond the end\nof the execution, and the fast-forward won't have a chance to complete."
+        },
+        "enableFastForwardPropagation": {
+          "type": "boolean",
+          "description": "By default, a fast-forward is confined to the current execution (including its chain of runs) and is not\npropagated to other transitively related executions (e.g. child workflows, or workflows started by a schedule).\nSet this to true to propagate the same absolute fast-forward target time to those related executions\nat startup, rather than calculating a new target from the duration for each execution.\nNote that different executions may complete the fast-forward at different physical times, so poll the\nspecific execution you are waiting on."
         }
       },
-      "description": "Controls a time-skipping fast-forward for an execution.\nExperimental. Might change in the future."
+      "description": "Controls a time-skipping fast-forward for an execution.\nFast-forwarding is automatic and only skips time when there is no in-flight work; it does not force a clock jump.\nExperimental. Might change in the future."
     },
     "v1FastForwardPollingResult": {
       "type": "string",
@@ -16417,10 +16470,11 @@
         "FAST_FORWARD_POLLING_RESULT_UNSPECIFIED",
         "FAST_FORWARD_POLLING_RESULT_POLL_TIMEOUT",
         "FAST_FORWARD_POLLING_RESULT_FAST_FORWARD_COMPLETED",
-        "FAST_FORWARD_POLLING_RESULT_FAST_FORWARD_FAILED"
+        "FAST_FORWARD_POLLING_RESULT_FAST_FORWARD_FAILED",
+        "FAST_FORWARD_POLLING_RESULT_FAST_FORWARD_INCOMPLETE"
       ],
       "default": "FAST_FORWARD_POLLING_RESULT_UNSPECIFIED",
-      "description": "FastForwardPollingResult is the result of polling and waiting for a fast-forward to complete\non a time-skipping execution.\nFAST_FORWARD_POLLING_RESULT_POLL_TIMEOUT and FAST_FORWARD_POLLING_RESULT_FAST_FORWARD_COMPLETED\nare the normal poll outcomes; FAST_FORWARD_POLLING_RESULT_FAST_FORWARD_FAILED means the\nfast-forward can no longer complete.\nExperimental. Might change in the future.\n\n - FAST_FORWARD_POLLING_RESULT_UNSPECIFIED: Never returned; guards against an unset result.\n - FAST_FORWARD_POLLING_RESULT_POLL_TIMEOUT: The poll timed out server-side before the fast-forward completed. The caller may poll again.\n - FAST_FORWARD_POLLING_RESULT_FAST_FORWARD_COMPLETED: The fast-forward identified by the request's `fast_forward_id` reached its target time and completed.\n - FAST_FORWARD_POLLING_RESULT_FAST_FORWARD_FAILED: The fast-forward can no longer complete, which usually indicates improper usage of\nfast-forward on the client side. Possible reasons: the `fast_forward_id` does not match\nthe execution's current fast-forward, the execution ended before the fast-forward\ncompleted, the fast-forward config was updated while the poll was in flight, etc.\nSee `failed_reason` in the response for the specific cause."
+      "description": "FastForwardPollingResult is the result of polling and waiting for a fast-forward to complete\non a time-skipping execution.\nFAST_FORWARD_POLLING_RESULT_POLL_TIMEOUT and FAST_FORWARD_POLLING_RESULT_FAST_FORWARD_COMPLETED\nare the normal poll outcomes. FAST_FORWARD_POLLING_RESULT_FAST_FORWARD_FAILED indicates an error,\nwhile FAST_FORWARD_POLLING_RESULT_FAST_FORWARD_INCOMPLETE means the execution ended before the\nfast-forward completed.\nExperimental. Might change in the future.\n\n - FAST_FORWARD_POLLING_RESULT_UNSPECIFIED: Never returned; guards against an unset result.\n - FAST_FORWARD_POLLING_RESULT_POLL_TIMEOUT: The poll timed out server-side before the fast-forward completed. The caller may poll again.\n - FAST_FORWARD_POLLING_RESULT_FAST_FORWARD_COMPLETED: The fast-forward identified by the request's `fast_forward_id` reached its target time and completed.\n - FAST_FORWARD_POLLING_RESULT_FAST_FORWARD_FAILED: The fast-forward can no longer complete due to an error.\nPossible causes include a `fast_forward_id` that does not match the execution's current fast-forward\nor a change to the fast-forward configuration while the poll was in flight.\nSee `failed_reason` in the response for the specific cause.\n - FAST_FORWARD_POLLING_RESULT_FAST_FORWARD_INCOMPLETE: The execution ended before the fast-forward could complete."
     },
     "v1FetchWorkerConfigResponse": {
       "type": "object",
@@ -17388,6 +17442,10 @@
       },
       "title": "Metadata relevant for metering purposes"
     },
+    "v1MultiSessionOptions": {
+      "type": "object",
+      "description": "EXPERIMENTAL. Subject to redesign or removal.\nService any number of sessions concurrently. Future admission knobs (e.g.\nsession slots) belong here."
+    },
     "v1NamespaceConfig": {
       "type": "object",
       "properties": {
@@ -17538,6 +17596,18 @@
         "standaloneActivityOperatorCommands": {
           "type": "boolean",
           "description": "True if the namespace supports standalone activity operator commands."
+        },
+        "standaloneNexusOperationBatchOperations": {
+          "type": "boolean",
+          "description": "True if the namespace supports batch operations on standalone Nexus operations."
+        },
+        "standaloneNexusOperationNexusHandlerCallbacks": {
+          "type": "boolean",
+          "description": "True if the namespace supports attaching NexusHandler-variant callbacks\nto standalone Nexus operations."
+        },
+        "scheduledActivities": {
+          "type": "boolean",
+          "description": "True if this namespace supports Schedule actions that start standalone Activities."
         }
       },
       "description": "Namespace capability details. Should contain what features are enabled in a namespace."
@@ -17628,7 +17698,7 @@
           "description": "Priority metadata."
         }
       },
-      "description": "Options for starting a standalone activity from a Schedule.\nThe scheduler supplies namespace, request identity, completion callbacks, start timing,\nand ID reuse/conflict policies. Previous invocation results/failures are not inputs."
+      "description": "Options for starting a standalone activity from a Schedule.\nThe scheduler supplies namespace, request identity, completion callbacks, start timing,\nand ID reuse/conflict policies."
     },
     "v1NewWorkflowExecutionInfo": {
       "type": "object",
@@ -18364,7 +18434,8 @@
         },
         "lastStartedTime": {
           "type": "string",
-          "format": "date-time"
+          "format": "date-time",
+          "description": "Time the current attempt started, or the final attempt if the activity has closed; unset while waiting for a retry."
         },
         "attempt": {
           "type": "integer",
@@ -18733,6 +18804,11 @@
         "propagatedNexusSerializationContext": {
           "$ref": "#/definitions/v1PropagatedSerializationContext",
           "description": "Serialization context propagated from the Nexus caller that started this activity."
+        },
+        "scheduledEventId": {
+          "type": "string",
+          "format": "int64",
+          "description": "For a workflow activity, the id of its `ACTIVITY_TASK_SCHEDULED` event. Each attempt of the\nactivity has the same value. Zero for a standalone activity, or if the server does not set it."
         }
       }
     },
@@ -18889,7 +18965,8 @@
         },
         "weight": {
           "type": "number",
-          "format": "float"
+          "format": "float",
+          "description": "Weight for the worker to use to allocate polls. If using poller groups,\nthe worker should keep at least one pending poll per advertised poller group\n(even if a poller's weight is 0), then allocate remaining pollers based upon weight."
         }
       }
     },
@@ -19663,10 +19740,6 @@
         },
         "state": {
           "$ref": "#/definitions/v1ScheduleState"
-        },
-        "reducedListVisibility": {
-          "type": "boolean",
-          "description": "If true, omit recent_actions and future_action_times from Schedule List views.\nOther List fields remain available."
         }
       }
     },
@@ -19683,6 +19756,20 @@
         }
       }
     },
+    "v1ScheduleActionExecution": {
+      "type": "object",
+      "properties": {
+        "workflowExecution": {
+          "$ref": "#/definitions/v1WorkflowExecution",
+          "description": "A Workflow execution started by the Schedule."
+        },
+        "activityExecution": {
+          "$ref": "#/definitions/v1ActivityExecution",
+          "description": "A standalone Activity execution started by the Schedule."
+        }
+      },
+      "description": "Identifies an execution started by a Schedule within its namespace."
+    },
     "v1ScheduleActionResult": {
       "type": "object",
       "properties": {
@@ -19698,17 +19785,15 @@
         },
         "startWorkflowResult": {
           "$ref": "#/definitions/v1WorkflowExecution",
-          "description": "Deprecated. Use workflow_result.execution. Still populated for Workflow actions."
+          "description": "Deprecated. Use execution.workflow_execution. Still populated for Workflow actions."
         },
         "startWorkflowStatus": {
           "$ref": "#/definitions/v1WorkflowExecutionStatus",
-          "description": "Deprecated. Use workflow_result.status. Still populated for Workflow actions."
+          "description": "Deprecated. Query the Workflow execution for current status.\nStill populated for Workflow actions."
         },
-        "workflowResult": {
-          "$ref": "#/definitions/v1WorkflowScheduleActionResult"
-        },
-        "activityResult": {
-          "$ref": "#/definitions/v1ActivityScheduleActionResult"
+        "execution": {
+          "$ref": "#/definitions/v1ScheduleActionExecution",
+          "description": "Execution started by this action. Populated for Workflow and Activity actions."
         }
       }
     },
@@ -19790,7 +19875,7 @@
           "type": "array",
           "items": {
             "type": "object",
-            "$ref": "#/definitions/v1Execution"
+            "$ref": "#/definitions/v1ScheduleActionExecution"
           },
           "description": "Currently running executions started by this Schedule.\nRun IDs identify the originally started executions."
         }
@@ -19838,7 +19923,7 @@
             "type": "object",
             "$ref": "#/definitions/v1ScheduleActionResult"
           },
-          "description": "Recent actions. Omitted when reduced_list_visibility is true."
+          "description": "Recent actions, including their execution references."
         },
         "futureActionTimes": {
           "type": "array",
@@ -19846,7 +19931,7 @@
             "type": "string",
             "format": "date-time"
           },
-          "description": "Upcoming action times. Omitted when reduced_list_visibility is true."
+          "description": "Upcoming action times."
         },
         "stateSizeBytes": {
           "type": "string",
@@ -19858,10 +19943,6 @@
         },
         "activityInfo": {
           "$ref": "#/definitions/v1ActivityScheduleActionInfo"
-        },
-        "reducedListVisibility": {
-          "type": "boolean",
-          "description": "Reflects Schedule.reduced_list_visibility."
         }
       },
       "description": "ScheduleListInfo is an abbreviated set of values from Schedule and ScheduleInfo\nthat's returned in ListSchedules."
@@ -20044,6 +20125,20 @@
           "type": "boolean"
         }
       }
+    },
+    "v1SessionInfo": {
+      "type": "object",
+      "properties": {
+        "exclusiveWorker": {
+          "type": "boolean",
+          "description": "True when the workflow is bound to a single-session worker. Such a\nbinding never moves to another worker."
+        },
+        "workerQueue": {
+          "type": "string",
+          "description": "The sticky queue of the worker the workflow is bound to: the stable\nidentity of a single-session worker, or the worker instance key of a\nmulti-session worker. History has no other record of it, so the server\nneeds it to restore the binding when it rebuilds the workflow from\nhistory. Always set."
+        }
+      },
+      "description": "EXPERIMENTAL. Subject to redesign or removal.\nHow a workflow is bound to a worker."
     },
     "v1SetCurrentDeploymentResponse": {
       "type": "object",
@@ -20234,6 +20329,16 @@
         }
       }
     },
+    "v1SingleSessionOptions": {
+      "type": "object",
+      "properties": {
+        "stableIdentity": {
+          "type": "string",
+          "description": "Identity the binding is stored under. Required; must be non-empty.\nReuse it across restarts of the same session, not across concurrently\nrunning workers. If multiple workers poll with the same stable_identity\nconcurrently, the server treats them as pollers of a single worker and\nprocess affinity is lost.\n\nNote: this is the name of the worker's sticky queue, specified by the user.\nNote: we are currently unsure how this will evolve. May be deprecated as\nthe session model develops."
+        }
+      },
+      "description": "EXPERIMENTAL. Subject to redesign or removal.\nService exactly one session for the worker's lifetime, including across\nprocess restarts with the same stable_identity. The first workflow this\nworker picks up is bound to it, and from then on the worker only receives\nthat workflow's tasks, even after the workflow completes."
+    },
     "v1StartActivityExecutionResponse": {
       "type": "object",
       "properties": {
@@ -20384,7 +20489,7 @@
         },
         "timeSkippingStatePropagation": {
           "$ref": "#/definitions/v1TimeSkippingStatePropagation",
-          "description": "Experimental.\nThe time-skipping state propagated from the parent workflow. This can be nil if no time skipping\nhas occurred or there is no previous run."
+          "description": "Experimental.\nThe time-skipping state propagated from the parent workflow.\nUnset if no time-skipping state was propagated."
         },
         "versioningOverride": {
           "$ref": "#/definitions/v1VersioningOverride",
@@ -20798,7 +20903,7 @@
       "properties": {
         "enabled": {
           "type": "boolean",
-          "description": "Enables or disables time skipping for this workflow execution."
+          "description": "Enables or disables time skipping for this execution."
         },
         "fastForwardConfig": {
           "$ref": "#/definitions/v1FastForwardConfig",
@@ -20806,7 +20911,7 @@
         },
         "disablePropagation": {
           "type": "boolean",
-          "description": "By default, executions started by another execution (e.g. a child workflow of a parent workflow or\na schedule with the time-skipping policy enabled) inherit the \"enabled\" flag and skip time when possible.\nThis flag disables that inheritance."
+          "description": "By default, executions started by another execution (e.g. child workflows or workflows started by\na schedule with time skipping enabled) inherit the \"enabled\" flag at startup and skip time when possible.\nThis flag disables that inheritance. It does not prevent virtual-time inheritance or propagation\nacross runs within the same execution."
         },
         "maxSessionSkipCount": {
           "type": "integer",
@@ -20814,18 +20919,18 @@
           "description": "The maximum number of skips allowed every time this field is updated. It protects the execution from\nsituations like unlimited retries when backoff is skipped.\n\nEvery time the execution skips time, the skip count is incremented by one, and when it reaches\nmax_session_skip_count, time skipping stops. Whenever this config field is updated, the accumulated\nskip count is cleared, marking the start of a new session.\nFor an execution with a chain of runs (retry, cron, continue-as-new), the count is accumulated\nacross all runs within the same session.\n\nIf this field is not set, the server applies a large default value (e.g. 100). The default can\nbe changed through dynamic config, and is overridden by this field when set."
         }
       },
-      "description": "The configuration for time skipping of an execution.\nWhen time skipping is enabled, virtual time advances automatically whenever there is no in-flight work.\nOptions like fast_forward, disable_propagation, and max_session_skip_count are provided for granular\ncontrol of the execution's time skipping behavior. See each field's comment for a detailed explanation.\n\nAn example of workflows with time skipping:\nFor workflows, an execution is a chain of runs including retries, cron, and continue-as-new.\nIn-flight work includes activities, child workflows, Nexus operations, signal/cancel external workflow operations, etc.\nUser timers are not classified as in-flight work and will be skipped over; the virtual clock may also skip to the\ntime point of the registered fast-forward when there is no in-flight work.\nWhenever time is skipped, the skip count is incremented by one; max_session_skip_count bounds the number of skips allowed within a single time-skipping session.\nFor child workflows, by default, if the parent execution is skipping time, the child execution will also skip time,\nbut a parent's fast_forward won't affect its child's execution. A flag is provided to disable propagation of the\n\"enabled\" flag to child workflows; regardless of that flag, a child workflow inherits the virtual time from the\nparent execution as its start time.\nExperimental. Might change in the future."
+      "description": "The configuration for time skipping of an execution.\nWhen time skipping is enabled, virtual time advances automatically whenever there is no in-flight work.\nOptions like fast_forward_config, disable_propagation, and max_session_skip_count are provided for granular\ncontrol of the execution's time skipping behavior. See each field's comment for a detailed explanation.\n\nTime skipping is automatic and per-execution.\n\nAutomatic: when enabled, time skipping advances virtual time to the next upcoming time point in the\nexecution while the execution is idle. Time does not skip while there is pending in-flight work.\nA fast-forward target is also subject to automatic time-skipping rules: it does not force the clock to\nadvance past in-flight work. It only provides a target time to skip to when possible. Once the target\nis reached, time skipping is disabled entirely for that execution.\nCurrently unsupported: forceful manual time skipping that directly advances virtual time by a specified\nduration while work is in flight.\n\nPer-execution: executions have isolated virtual clocks and time-skipping progress.\nHolding time skipping for one execution does not hold time skipping for another, and advancing\none execution's clock does not advance another's.\nFor workflows, an execution is a chain of runs including retries, cron, and continue-as-new;\nthose runs share the execution's virtual clock.\nTransitively related executions (e.g. child workflows or workflows started by a schedule) inherit the\nstarting execution's virtual time as their start time, then advance independently.\n\nExamples of executions with time skipping:\nFor workflows, an execution is a chain of runs including retries, cron, and continue-as-new.\nIn-flight work includes activities, child workflows, Nexus operations, signal/cancel external workflow operations, etc.\nUser timers are not classified as in-flight work and will be skipped over; the virtual clock may also skip to the\ntime point of the registered fast-forward when there is no in-flight work.\nWhenever time is skipped, the skip count is incremented by one; max_session_skip_count bounds the number of skips allowed within a single time-skipping session.\nFor child workflows, by default, if the parent execution is skipping time, the child execution will also skip time,\nbut a parent's fast-forward target only propagates to its child's execution if enable_fast_forward_propagation is set.\nThe `disable_propagation` flag is provided to disable propagation of the \"enabled\" flag to child workflows; regardless of that flag,\na child workflow inherits the virtual time from the parent execution as its start time.\n\nFor schedules, in-flight work includes running workflows started by the schedule when the overlap\npolicy is not ALLOW_ALL, active backfills, etc. Configure fast_forward_config to set a time bound for\na schedule's time skipping, so that a recurring schedule does not keep skipping to future actions indefinitely.\nWorkflows started by the schedule inherit the schedule's current virtual time as their start time,\nthen advance independently.\n\nExperimental. Might change in the future."
     },
     "v1TimeSkippingFastForwardInfo": {
       "type": "object",
       "properties": {
         "fastForwardDuration": {
           "type": "string",
-          "description": "The client-supplied `fast_forward` duration."
+          "description": "The duration from FastForwardConfig.duration."
         },
         "fastForwardId": {
           "type": "string",
-          "description": "The client-supplied ID set alongside `fast_forward` duration."
+          "description": "The client-supplied ID from FastForwardConfig.id."
         },
         "targetTime": {
           "type": "string",
@@ -20845,7 +20950,7 @@
         "currentTime": {
           "type": "string",
           "format": "date-time",
-          "description": "Current virtual time of the execution. If the execution hasn't skipped\nany time yet, it will be the same as wall clock time."
+          "description": "Current virtual time of the execution. It is the same as wall clock time if the execution has\nneither skipped time itself nor inherited any skipped duration."
         },
         "effectiveConfig": {
           "$ref": "#/definitions/v1TimeSkippingConfig",
@@ -20861,19 +20966,19 @@
           "description": "The number of skips accumulated in the current session, bounded by `max_session_skip_count`.\nA new session begins — and this resets to 0 — each time `max_session_skip_count` is updated."
         }
       },
-      "description": "Describes the current time-skipping state of a workflow execution.\nExperimental. Might change in the future."
+      "description": "Describes the current time-skipping state of an execution.\nExperimental. Might change in the future."
     },
     "v1TimeSkippingStatePropagation": {
       "type": "object",
       "properties": {
         "initialSkippedDuration": {
           "type": "string",
-          "description": "The time skipped by the previous run. It is propagated both to executions started by the\ncurrent execution and through a chain of runs (CaN, cron, retry)."
+          "description": "The accumulated skipped duration inherited from the execution or previous run that started this run.\nIt is propagated both to newly started executions and through a chain of runs (continue-as-new, cron, retry)."
         },
         "fastForwardTargetTime": {
           "type": "string",
           "format": "date-time",
-          "description": "The fast-forward target time. It only propagates across a chain of runs within the same execution."
+          "description": "The fast-forward target time. It propagates across a chain of runs within the same execution, and to\ntransitively related executions when FastForwardConfig.enable_fast_forward_propagation is set."
         },
         "initialSkipCount": {
           "type": "integer",
@@ -21646,6 +21751,10 @@
         "environment": {
           "$ref": "#/definitions/v1EnvironmentInfo",
           "description": "Information about the environment this SDK is running in."
+        },
+        "sessionOptions": {
+          "$ref": "#/definitions/v1WorkerSessionOptions",
+          "description": "The worker's session options, as sent on its polls. Lets the server recognize a multi-session worker that has\nstopped, so it can move the workflows bound to it to other workers. Unset for a worker without sessions.\nNot used in the case of single-session workers."
         }
       },
       "description": "Worker info message, contains information about the worker and its current state.\nAll information is provided by the worker itself."
@@ -21783,6 +21892,20 @@
         }
       },
       "description": "This is used to send commands to a specific worker or a group of workers.\nRight now, it is used to send commands to a specific worker instance.\nWill be extended to be able to send command to multiple workers."
+    },
+    "v1WorkerSessionOptions": {
+      "type": "object",
+      "properties": {
+        "singleSession": {
+          "$ref": "#/definitions/v1SingleSessionOptions",
+          "description": "If specified, the worker only polls for work belonging to its session."
+        },
+        "multiSession": {
+          "$ref": "#/definitions/v1MultiSessionOptions",
+          "description": "If specified, the worker can service multiple sessions at once."
+        }
+      },
+      "description": "EXPERIMENTAL. Subject to redesign or removal.\nSent on workflow and activity polls. Presence means this worker can service\nsessions. Currently, the only supported Session type is Workflow Session\n(aka Workflow-as-Session). A Workflow that is bound to a worker servicing sessions\ncan receive both workflow tasks and activity tasks of an execution.\n\nThe server routes a session's work to the worker's sticky queue, so the\nsticky queue name depends on the admission mode:\n  * single_session: the worker polls only its sticky queue, named after\n    SingleSessionOptions.stable_identity.\n  * multi_session: the worker polls the normal queue and its sticky queue,\n    named after the poll's worker_instance_key.\nThe server rejects sticky polls whose name does not follow this rule."
     },
     "v1WorkerSlotsInfo": {
       "type": "object",
@@ -22213,7 +22336,7 @@
         },
         "timeSkippingConfig": {
           "$ref": "#/definitions/v1TimeSkippingConfig",
-          "description": "Experimental.\nThe time-skipping configuration for this workflow execution.\nWhen `fast_forward` is set, time will be fast-forwarded to a future point relative\nto the current workflow timestamp. Each call takes effect, even if\n`fast_forward` is set to the same duration, since the target time is recalculated\nfrom the current timestamp on every call.\n\nThis field must be updated as a whole; updating individual sub-fields is not supported.\nWhen setting the update mask in `UpdateWorkflowExecutionOptionsRequest`, \n`BatchOperationUpdateWorkflowExecutionOptions`, etc., use a mask that covers the entire field."
+          "description": "Experimental.\nThe time-skipping configuration for this workflow execution.\nWhen enabled is true and fast_forward_config is set, time will be fast-forwarded to a future point\nrelative to the current workflow virtual time. Each update that applies time_skipping_config\nrecalculates the target from the current virtual time, even if fast_forward_config.duration is unchanged.\n\nThis field must be updated as a whole; updating individual sub-fields is not supported.\nWhen setting the update mask in `UpdateWorkflowExecutionOptionsRequest`, \n`BatchOperationUpdateWorkflowExecutionOptions`, etc., use a mask that covers the entire field."
         }
       }
     },
@@ -22498,11 +22621,15 @@
         },
         "timeSkippingStatePropagation": {
           "$ref": "#/definitions/v1TimeSkippingStatePropagation",
-          "description": "Experimental.\nThe time-skipping state propagated from a previous run of this workflow. This can be nil\nif no time skipping has occurred or there is no previous run."
+          "description": "Experimental.\nThe time-skipping state inherited from the execution or previous run that started this run.\nUnset if no time-skipping state was propagated."
         },
         "propagatedNexusSerializationContext": {
           "$ref": "#/definitions/v1PropagatedSerializationContext",
           "description": "Serialization context propagated from the Nexus caller that started this workflow."
+        },
+        "inheritedSessionInfo": {
+          "$ref": "#/definitions/v1SessionInfo",
+          "description": "Session info this run inherited from the previous run (continue-as-new or retry), so the server\ncan rebuild it from history. Nil when the previous run was not bound or this run is on a different\ntask queue. Child workflows never inherit it.\nUsed internally by the server; SDKs should not read or interpret this field.\nEXPERIMENTAL. Subject to redesign or removal."
         }
       },
       "title": "Always the first event in workflow history"
@@ -22549,7 +22676,7 @@
         },
         "disabledAfterFastForward": {
           "type": "boolean",
-          "description": "When true, time skipping has been stopped automatically due to a call to fast_forward completing."
+          "description": "When true, time skipping has been stopped automatically because the fast-forward reached its target time."
         },
         "wallClockTime": {
           "type": "string",
@@ -22557,7 +22684,7 @@
           "description": "The wall-clock time when the time-skipping state changed event was generated."
         }
       },
-      "description": "Attributes for an event indicating that time skipping state changed for a workflow execution:\neither time was advanced, or time skipping was stopped automatically due to the fast_forward completing.\nThe worker_may_ignore field in HistoryEvent should always be set true for this event.\nExperimental. Might change in the future."
+      "description": "Attributes for an event indicating that time skipping state changed for a workflow execution:\neither time was advanced, or time skipping was stopped automatically when the fast-forward completed.\nThe worker_may_ignore field in HistoryEvent should always be set true for this event.\nExperimental. Might change in the future."
     },
     "v1WorkflowExecutionTimedOutEventAttributes": {
       "type": "object",
@@ -22861,18 +22988,6 @@
       },
       "description": "Configuration summary of a Workflow action in Schedule List views."
     },
-    "v1WorkflowScheduleActionResult": {
-      "type": "object",
-      "properties": {
-        "execution": {
-          "$ref": "#/definitions/v1WorkflowExecution"
-        },
-        "status": {
-          "$ref": "#/definitions/v1WorkflowExecutionStatus"
-        }
-      },
-      "description": "Execution reference and recorded status of a scheduled Workflow.\nALLOW_ALL actions retain their start-only status rather than terminal updates."
-    },
     "v1WorkflowTaskCompletedEventAttributes": {
       "type": "object",
       "properties": {
@@ -23115,6 +23230,10 @@
           "type": "string",
           "format": "int64",
           "title": "Used by server internally to properly reapply build ID redirects to an execution\nwhen rebuilding it from events.\nDeprecated. This field should be cleaned up when versioning-2 API is removed. [cleanup-experimental-wv]"
+        },
+        "sessionInfo": {
+          "$ref": "#/definitions/v1SessionInfo",
+          "description": "Session info of this workflow as of this task start, so the server can rebuild it from history (for\nexample on reset). Nil when the workflow is not bound to a worker.\nUsed internally by the server; SDKs should not read or interpret this field.\nEXPERIMENTAL. Subject to redesign or removal."
         }
       }
     },

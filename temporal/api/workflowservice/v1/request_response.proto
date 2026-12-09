@@ -38,6 +38,7 @@ import "temporal/api/replication/v1/message.proto";
 import "temporal/api/rules/v1/message.proto";
 import "temporal/api/sdk/v1/worker_config.proto";
 import "temporal/api/schedule/v1/message.proto";
+import "temporal/api/session/v1/message.proto";
 import "temporal/api/taskqueue/v1/message.proto";
 import "temporal/api/update/v1/message.proto";
 import "temporal/api/version/v1/message.proto";
@@ -229,6 +230,18 @@ message StartWorkflowExecutionRequest {
     // This field is intended for use by the Temporal server, for example when a schedule
     // starts a workflow, and is not intended to be set by external clients.
     temporal.api.common.v1.TimeSkippingStatePropagation time_skipping_state_propagation = 31;
+
+    // Experimental. A dedicated per-worker Nexus task queue for control tasks sent to
+    // the worker processing the eager Workflow Task. Used only when eager execution is accepted.
+    string eager_worker_control_task_queue = 32;
+    // Experimental. SDK capabilities of the worker processing the eager Workflow Task.
+    // Used only when eager execution is accepted.
+    Capabilities eager_worker_capabilities = 33;
+
+    message Capabilities {
+        // Experimental. Whether this worker supports Workflow heartbeat notifications.
+        bool supports_workflow_heartbeat_notification = 1;
+    }
 }
 
 message StartWorkflowExecutionResponse {
@@ -305,11 +318,19 @@ message PollWorkflowTaskQueueRequest {
     string identity = 3;
     // A unique key for this worker instance, used for tracking worker lifecycle.
     // This is guaranteed to be unique, whereas identity is not guaranteed to be unique.
+    // A multi-session worker's sticky queue is named after it (see WorkerSessionOptions).
     string worker_instance_key = 8;
 
     // A dedicated per-worker Nexus task queue on which the server sends control
     // tasks (e.g. activity cancellation) to this specific worker instance.
     string worker_control_task_queue = 9;
+    // SDK capabilities of the worker making this poll.
+    Capabilities capabilities = 12;
+
+    message Capabilities {
+        // Experimental. Whether this worker supports Workflow heartbeat notifications.
+        bool supports_workflow_heartbeat_notification = 1;
+    }
 
     // Deprecated. Use deployment_options instead.
     // Each worker process should provide an ID unique to the specific set of code it is running
@@ -328,6 +349,12 @@ message PollWorkflowTaskQueueRequest {
     // Removed in 1.55.0; was temporal.api.worker.v1.WorkerHeartbeat worker_heartbeat
     reserved 7;
     reserved "worker_heartbeat";
+
+    // EXPERIMENTAL. Subject to redesign or removal. The worker's session options.
+    // A single-session worker sends them on sticky polls only; a multi-session
+    // worker sends them on normal and sticky polls. Unset for a worker without
+    // sessions.
+    temporal.api.session.v1.WorkerSessionOptions session_options = 13;
 }
 
 message PollWorkflowTaskQueueResponse {
@@ -472,6 +499,10 @@ message RespondWorkflowTaskCompletedRequest {
     // May only be used when the namespace capability workflow_task_completion_pagination is true.
     bool intermediate_page = 22;
 
+    // Experimental. True if this Workflow Task completion is a heartbeat triggered by a
+    // Workflow Heartbeat Notification, rather than the SDK's normal heartbeat timer.
+    bool notification_triggered_heartbeat = 23;
+
     // SDK capability details.
     message Capabilities {
         // True if the SDK can handle speculative workflow task with command events. If true, the
@@ -541,6 +572,7 @@ message PollActivityTaskQueueRequest {
     string identity = 3;
     // A unique key for this worker instance, used for tracking worker lifecycle.
     // This is guaranteed to be unique, whereas identity is not guaranteed to be unique.
+    // A multi-session worker's sticky queue is named after it (see WorkerSessionOptions).
     string worker_instance_key = 8;
 
     // A dedicated per-worker Nexus task queue on which the server sends control
@@ -561,6 +593,12 @@ message PollActivityTaskQueueRequest {
     // Removed in 1.55.0; was temporal.api.worker.v1.WorkerHeartbeat worker_heartbeat
     reserved 7;
     reserved "worker_heartbeat";
+
+    // EXPERIMENTAL. Subject to redesign or removal. The worker's session options.
+    // A single-session worker sends them on sticky polls only; a multi-session
+    // worker sends them on normal and sticky polls. Unset for a worker without
+    // sessions.
+    temporal.api.session.v1.WorkerSessionOptions session_options = 13;
 }
 
 message PollActivityTaskQueueResponse {
@@ -635,6 +673,9 @@ message PollActivityTaskQueueResponse {
     temporal.api.taskqueue.v1.PollerGroupsInfo poller_groups_info = 22;
     // Serialization context propagated from the Nexus caller that started this activity.
     temporal.api.nexus.v1.PropagatedSerializationContext propagated_nexus_serialization_context = 23;
+    // For a workflow activity, the id of its `ACTIVITY_TASK_SCHEDULED` event. Each attempt of the
+    // activity has the same value. Zero for a standalone activity, or if the server does not set it.
+    int64 scheduled_event_id = 24;
 }
 
 message RecordActivityTaskHeartbeatRequest {
@@ -1940,6 +1981,9 @@ message StartBatchOperationRequest {
         temporal.api.batch.v1.BatchOperationCancelActivities cancel_activities_operation = 19;
         temporal.api.batch.v1.BatchOperationTerminateActivities terminate_activities_operation = 20;
         temporal.api.batch.v1.BatchOperationDeleteActivities delete_activities_operation = 21;
+        temporal.api.batch.v1.BatchOperationCancelNexusOperations cancel_nexus_operations_operation = 23;
+        temporal.api.batch.v1.BatchOperationTerminateNexusOperations terminate_nexus_operations_operation = 24;
+        temporal.api.batch.v1.BatchOperationDeleteNexusOperations delete_nexus_operations_operation = 25;
     }
 }
 
@@ -1990,7 +2034,7 @@ message DescribeBatchOperationResponse {
     string reason = 10;
     // Query is the visibility query that defines the group of workflow to apply the batch operation
     string query = 11;
-    // Executions is the list of workflow OR standalone activity executions to apply the batch operation
+    // Executions is the list of workflow, standalone activity, or standalone Nexus operation executions to apply the batch operation
     repeated temporal.api.common.v1.Execution executions = 12;
 }
 
@@ -2505,13 +2549,9 @@ message UpdateWorkflowExecutionOptionsResponse {
     // Workflow Execution options after update.
     temporal.api.workflow.v1.WorkflowExecutionOptions workflow_execution_options = 1;
 
-    // Experimental.
-    // The Workflow Execution time when the options were updated. When time skipping is
-    // enabled, this is the workflow's virtual time rather than wall-clock time.
-    //
-    // This timestamp cannot be used for time-skipping fast-forward verification,
+    // Deprecated. Not populated by the server; for time-skipping fast-forward verification,
     // use `fast_forward_id` in `PollWorkflowExecutionTimeSkippingRequest` instead.
-    google.protobuf.Timestamp update_time = 2;
+    google.protobuf.Timestamp update_time = 2 [deprecated = true];
 }
 
 // [cleanup-wv-pre-release] Pre-release deployment APIs, clean up later
@@ -3033,6 +3073,8 @@ message TriggerWorkflowRuleResponse {
     bool applied = 1;
 }
 
+// Reports heartbeats and task binding changes for a worker group.
+// See the RecordWorkerHeartbeat rpc for the full protocol (ordering, retries, acknowledgment).
 message RecordWorkerHeartbeatRequest {
     // Namespace this worker belongs to.
     string namespace = 1;
@@ -3044,10 +3086,21 @@ message RecordWorkerHeartbeatRequest {
 
     // Resource ID for routing. Contains the worker grouping key.
     string resource_id = 4;
+
+    temporal.api.worker.v1.HeartbeatVersion version = 5;
+
+    // Requested heartbeat timeout shared by all workers in the group.
+    // Unset or zero inherits the namespace default. Positive values request an override.
+    // Negative values disable lease tracking for this group.
+    google.protobuf.Duration heartbeat_timeout = 6;
 }
 
 message RecordWorkerHeartbeatResponse {
+    temporal.api.enums.v1.WorkerHeartbeatStatus status = 1;
 
+    // On ACCEPTED, the token acknowledges the originating request's version.
+    // The SDK sends it back as HeartbeatVersion.last_ack_token on its next request.
+    bytes ack_token = 2;
 }
 
 message ListWorkersRequest {
@@ -3749,7 +3802,7 @@ message PollWorkflowExecutionTimeSkippingRequest {
   string namespace = 1;
   temporal.api.common.v1.WorkflowExecution workflow_execution = 2;
   // Required. Identifies the fast-forward whose completion the caller wants to wait for.
-  // Must match the `fast_forward_id` set in the execution's TimeSkippingConfig.
+  // Must match `TimeSkippingConfig.fast_forward_config.id` for the execution.
   string fast_forward_id = 3;
 }
 

@@ -3283,7 +3283,44 @@ paths:
     post:
       tags:
         - WorkflowService
-      description: WorkerHeartbeat receive heartbeat request from the worker.
+      description: |-
+        Reports heartbeats and task binding changes (for example, activity tasks that started or
+         completed) for a worker group.
+
+         Normal flow:
+         - The SDK sends one request at a time.
+         - Every new request increments HeartbeatVersion.current_version, even without binding changes.
+           The version orders both task binding changes and worker metadata.
+         - Each request includes all binding changes since the last acknowledgment, in order.
+         - The server durably saves every change in the request, returns ACCEPTED and a token.
+         - The SDK sends the returned token with its next request. An empty token means nothing
+           has been acknowledged yet.
+
+         Timeout or any other retryable error:
+         - The SDK keeps sending heartbeats; there is no retry limit. It may send the next request
+           sooner than the regular interval, but still one at a time.
+         - When building the next request, retain every unacknowledged binding operation in its
+           original order and append newer operations. Do not omit an unacknowledged addition
+           when appending its removal. Other heartbeat fields use the latest values at send time.
+         - A rebuilt request uses a new version. An exact retransmission reuses its version and payload.
+
+         Non-retryable error:
+         - The SDK stops sending task binding reports; heartbeats without them may continue.
+
+         Duplicate request:
+         - The server returns success without applying the changes again.
+
+         Out-of-order request:
+         - If a newer version has already been applied, the server ignores the older request's
+           changes and returns success.
+
+         Missing state after failover:
+         - TODO: define how missing acknowledged changes are recovered before returning ACCEPTED.
+
+         Heartbeat after lease expiry:
+         - The server creates a new run for the group. This is transparent to the SDK.
+
+         The server ignores bindings with an unspecified operation and removals of unknown tasks.
       operationId: RecordWorkerHeartbeat
       parameters:
         - name: namespace
@@ -4587,7 +4624,7 @@ paths:
           in: query
           description: |-
             Required. Identifies the fast-forward whose completion the caller wants to wait for.
-             Must match the `fast_forward_id` set in the execution's TimeSkippingConfig.
+             Must match `TimeSkippingConfig.fast_forward_config.id` for the execution.
           schema:
             type: string
       responses:
@@ -8310,7 +8347,44 @@ paths:
     post:
       tags:
         - WorkflowService
-      description: WorkerHeartbeat receive heartbeat request from the worker.
+      description: |-
+        Reports heartbeats and task binding changes (for example, activity tasks that started or
+         completed) for a worker group.
+
+         Normal flow:
+         - The SDK sends one request at a time.
+         - Every new request increments HeartbeatVersion.current_version, even without binding changes.
+           The version orders both task binding changes and worker metadata.
+         - Each request includes all binding changes since the last acknowledgment, in order.
+         - The server durably saves every change in the request, returns ACCEPTED and a token.
+         - The SDK sends the returned token with its next request. An empty token means nothing
+           has been acknowledged yet.
+
+         Timeout or any other retryable error:
+         - The SDK keeps sending heartbeats; there is no retry limit. It may send the next request
+           sooner than the regular interval, but still one at a time.
+         - When building the next request, retain every unacknowledged binding operation in its
+           original order and append newer operations. Do not omit an unacknowledged addition
+           when appending its removal. Other heartbeat fields use the latest values at send time.
+         - A rebuilt request uses a new version. An exact retransmission reuses its version and payload.
+
+         Non-retryable error:
+         - The SDK stops sending task binding reports; heartbeats without them may continue.
+
+         Duplicate request:
+         - The server returns success without applying the changes again.
+
+         Out-of-order request:
+         - If a newer version has already been applied, the server ignores the older request's
+           changes and returns success.
+
+         Missing state after failover:
+         - TODO: define how missing acknowledged changes are recovered before returning ACCEPTED.
+
+         Heartbeat after lease expiry:
+         - The server creates a new run for the group. This is transparent to the SDK.
+
+         The server ignores bindings with an unspecified operation and removals of unknown tasks.
       operationId: RecordWorkerHeartbeat
       parameters:
         - name: namespace
@@ -9614,7 +9688,7 @@ paths:
           in: query
           description: |-
             Required. Identifies the fast-forward whose completion the caller wants to wait for.
-             Must match the `fast_forward_id` set in the execution's TimeSkippingConfig.
+             Must match `TimeSkippingConfig.fast_forward_config.id` for the execution.
           schema:
             type: string
       responses:
@@ -9816,7 +9890,7 @@ components:
           format: date-time
         lastStartedTime:
           type: string
-          description: Time the last attempt was started.
+          description: Time the current attempt started, or the final attempt if the activity has closed; unset while waiting for a retry.
           format: date-time
         attempt:
           type: integer
@@ -10138,6 +10212,12 @@ components:
           description: |-
             If set, update the retry policy of the activity, replacing it with the specified one.
              The number of attempts at the activity is preserved.
+    ActivitySessionOptions:
+      type: object
+      properties: {}
+      description: |-
+        EXPERIMENTAL. Subject to redesign or removal.
+         Resolved activity placement. Unset = normal task-queue routing.
     ActivityTaskCancelRequestedEventAttributes:
       type: object
       properties:
@@ -10309,6 +10389,12 @@ components:
           description: |-
             Priority metadata. If this message is not present, or any fields are not
              present, they inherit the values from the workflow.
+        sessionOptions:
+          allOf:
+            - $ref: '#/components/schemas/ActivitySessionOptions'
+          description: |-
+            Preserves the scheduling command's session routing options so activity state
+             can be reconstructed from history.
     ActivityTaskStartedEventAttributes:
       type: object
       properties:
@@ -10480,6 +10566,18 @@ components:
       description: |-
         BatchOperationCancelActivities sends cancel requests to a batch of activities.
          Keep the parameter in sync with temporal.api.workflowservice.v1.RequestCancelActivityExecutionRequest.
+    BatchOperationCancelNexusOperations:
+      type: object
+      properties:
+        identity:
+          type: string
+          description: The identity of the worker/client.
+        reason:
+          type: string
+          description: Reason for requesting the cancellation, recorded and available via the DescribeNexusOperationExecution API.
+      description: |-
+        BatchOperationCancelNexusOperations sends cancel requests to a batch of Nexus operations.
+         Keep the parameter in sync with temporal.api.workflowservice.v1.RequestCancelNexusOperationExecutionRequest.
     BatchOperationCancellation:
       type: object
       properties:
@@ -10496,6 +10594,12 @@ components:
       description: |-
         BatchOperationDeleteActivities sends deletion requests to a batch of activities.
          Keep the parameter in sync with temporal.api.workflowservice.v1.DeleteActivityExecutionRequest.
+    BatchOperationDeleteNexusOperations:
+      type: object
+      properties: {}
+      description: |-
+        BatchOperationDeleteNexusOperations sends deletion requests to a batch of Nexus operations.
+         Keep the parameter in sync with temporal.api.workflowservice.v1.DeleteNexusOperationExecutionRequest.
     BatchOperationDeletion:
       type: object
       properties:
@@ -10549,6 +10653,9 @@ components:
             - BATCH_OPERATION_TYPE_TERMINATE_ACTIVITY
             - BATCH_OPERATION_TYPE_CANCEL_ACTIVITY
             - BATCH_OPERATION_TYPE_DELETE_ACTIVITY
+            - BATCH_OPERATION_TYPE_TERMINATE_NEXUS_OPERATION
+            - BATCH_OPERATION_TYPE_CANCEL_NEXUS_OPERATION
+            - BATCH_OPERATION_TYPE_DELETE_NEXUS_OPERATION
           type: string
           description: Operation type
           format: enum
@@ -10660,6 +10767,18 @@ components:
       description: |-
         BatchOperationTerminateActivities sends terminate requests to a batch of activities.
          Keep the parameter in sync with temporal.api.workflowservice.v1.TerminateActivityExecutionRequest.
+    BatchOperationTerminateNexusOperations:
+      type: object
+      properties:
+        identity:
+          type: string
+          description: The identity of the worker/client.
+        reason:
+          type: string
+          description: Reason for requesting the termination, recorded in the operation's result failure outcome.
+      description: |-
+        BatchOperationTerminateNexusOperations sends terminate requests to a batch of Nexus operations.
+         Keep the parameter in sync with temporal.api.workflowservice.v1.TerminateNexusOperationExecutionRequest.
     BatchOperationTermination:
       type: object
       properties:
@@ -10971,7 +11090,7 @@ components:
 
              There are restrictions on the maxium payload size a single callback can carry, as well as the
              total sum of all source context payloads attached to an execution. See dynamic configuration:
-             "callback.nexusHandler.sourceContext.maxSize", "callback.nexusHandler.sourceContext.aggregateMaxSize".
+             "callback.nexusHandler.sourceContext.maxSize", "callback.totalMaxSizePerExecution".
       description: |-
         NexusHandler callbacks are requests to invoke a specific shape of Nexus operation on a Temporal worker.
          The specified Nexus operation must have the following:
@@ -11908,6 +12027,9 @@ components:
             - BATCH_OPERATION_TYPE_TERMINATE_ACTIVITY
             - BATCH_OPERATION_TYPE_CANCEL_ACTIVITY
             - BATCH_OPERATION_TYPE_DELETE_ACTIVITY
+            - BATCH_OPERATION_TYPE_TERMINATE_NEXUS_OPERATION
+            - BATCH_OPERATION_TYPE_CANCEL_NEXUS_OPERATION
+            - BATCH_OPERATION_TYPE_DELETE_NEXUS_OPERATION
           type: string
           description: Batch operation type
           format: enum
@@ -11953,7 +12075,7 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Execution'
-          description: Executions is the list of workflow OR standalone activity executions to apply the batch operation
+          description: Executions is the list of workflow, standalone activity, or standalone Nexus operation executions to apply the batch operation
     DescribeDeploymentResponse:
       type: object
       properties:
@@ -12630,14 +12752,24 @@ components:
             Fast-forward the current execution by this duration ahead of the current execution time; required field.
              The duration yields a target time (current execution time + duration), surfaced as `target_time` in
              TimeSkippingFastForwardInfo. Once virtual time reaches that target, the fast-forward completes, time
-             skipping is disabled, and no further time is skipped. Time skipping can be resumed either
-             by updating the TimeSkippingConfig with a new FastForwardConfig, or by clearing the FastForwardConfig
-             to skip through to the end of the execution.
+             skipping is disabled, and no further time is skipped. To resume, update TimeSkippingConfig with
+             enabled set to true and either a new fast_forward_config or no fast_forward_config to skip through
+             to the end of the execution.
 
              If this duration exceeds the remaining execution timeout, time will not pass beyond the end
              of the execution, and the fast-forward won't have a chance to complete.
+        enableFastForwardPropagation:
+          type: boolean
+          description: |-
+            By default, a fast-forward is confined to the current execution (including its chain of runs) and is not
+             propagated to other transitively related executions (e.g. child workflows, or workflows started by a schedule).
+             Set this to true to propagate the same absolute fast-forward target time to those related executions
+             at startup, rather than calculating a new target from the duration for each execution.
+             Note that different executions may complete the fast-forward at different physical times, so poll the
+             specific execution you are waiting on.
       description: |-
         Controls a time-skipping fast-forward for an execution.
+         Fast-forwarding is automatic and only skips time when there is no in-flight work; it does not force a clock jump.
          Experimental. Might change in the future.
     FetchWorkerConfigRequest:
       type: object
@@ -12904,6 +13036,26 @@ components:
       description: |-
         Contains metadata that can be attached to a variety of requests, like starting a workflow, and
          can be propagated between, for example, workflows and activities.
+    HeartbeatVersion:
+      type: object
+      properties:
+        currentVersion:
+          type: string
+          description: |-
+            Version of the entire heartbeat request, including task bindings and worker metadata.
+             The SDK increments it for every new request. An exact
+             retransmission reuses the exact same message. The version never decreases or resets
+             for the lifetime of the group.
+             The server ignores changes if it has already saved this version or a newer version.
+        lastAckToken:
+          type: string
+          description: |-
+            Opaque token returned by the server as part of the last ACCEPTED response.
+             The worker sends this back unchanged.
+          format: bytes
+      description: |-
+        Version information for a RecordWorkerHeartbeat request.
+         Used to handle retries, out-of-order requests, and detect missing state after failover.
     History:
       type: object
       properties:
@@ -13581,6 +13733,13 @@ components:
                  aip.dev/not-precedent: Negative values make no sense to represent. --)
           format: uint32
       description: Metadata relevant for metering purposes
+    MultiSessionOptions:
+      type: object
+      properties: {}
+      description: |-
+        EXPERIMENTAL. Subject to redesign or removal.
+         Service any number of sessions concurrently. Future admission knobs (e.g.
+         session slots) belong here.
     NamespaceConfig:
       type: object
       properties:
@@ -13711,6 +13870,19 @@ components:
         standaloneActivityOperatorCommands:
           type: boolean
           description: True if the namespace supports standalone activity operator commands.
+        standaloneNexusOperationBatchOperations:
+          type: boolean
+          description: True if the namespace supports batch operations on standalone Nexus operations.
+        standaloneNexusOperationNexusHandlerCallbacks:
+          type: boolean
+          description: |-
+            True if the namespace supports attaching NexusHandler-variant callbacks
+             to standalone Nexus operations.
+        automaticActivityRescheduling:
+          type: boolean
+          description: |-
+            True if RecordWorkerHeartbeat supports activity binding reports and
+             automatic rescheduling of activities when their worker's heartbeat lease expires.
       description: Namespace capability details. Should contain what features are enabled in a namespace.
     NamespaceInfo_Limits:
       type: object
@@ -14530,6 +14702,7 @@ components:
           format: date-time
         lastStartedTime:
           type: string
+          description: Time the current attempt started, or the final attempt if the activity has closed; unset while waiting for a retry.
           format: date-time
         attempt:
           type: integer
@@ -14909,6 +15082,11 @@ components:
           allOf:
             - $ref: '#/components/schemas/PropagatedSerializationContext'
           description: Serialization context propagated from the Nexus caller that started this activity.
+        scheduledEventId:
+          type: string
+          description: |-
+            For a workflow activity, the id of its `ACTIVITY_TASK_SCHEDULED` event. Each attempt of the
+             activity has the same value. Zero for a standalone activity, or if the server does not set it.
     PollNexusOperationExecutionResponse:
       type: object
       properties:
@@ -14949,6 +15127,7 @@ components:
             - FAST_FORWARD_POLLING_RESULT_POLL_TIMEOUT
             - FAST_FORWARD_POLLING_RESULT_FAST_FORWARD_COMPLETED
             - FAST_FORWARD_POLLING_RESULT_FAST_FORWARD_FAILED
+            - FAST_FORWARD_POLLING_RESULT_FAST_FORWARD_INCOMPLETE
           type: string
           description: The outcome of the poll for the fast-forward identified by the request's `fast_forward_id`.
           format: enum
@@ -15091,6 +15270,10 @@ components:
           type: string
         weight:
           type: number
+          description: |-
+            Weight for the worker to use to allocate polls. If using poller groups,
+             the worker should keep at least one pending poll per advertised poller group
+             (even if a poller's weight is 0), then allocate remaining pollers based upon weight.
           format: float
     PollerGroupsInfo:
       type: object
@@ -15487,9 +15670,33 @@ components:
         resourceId:
           type: string
           description: Resource ID for routing. Contains the worker grouping key.
+        version:
+          $ref: '#/components/schemas/HeartbeatVersion'
+        heartbeatTimeout:
+          pattern: ^-?(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,9})?s$
+          type: string
+          description: |-
+            Requested heartbeat timeout shared by all workers in the group.
+             Unset or zero inherits the namespace default. Positive values request an override.
+             Negative values disable lease tracking for this group.
+      description: |-
+        Reports heartbeats and task binding changes for a worker group.
+         See the RecordWorkerHeartbeat rpc for the full protocol (ordering, retries, acknowledgment).
     RecordWorkerHeartbeatResponse:
       type: object
-      properties: {}
+      properties:
+        status:
+          enum:
+            - WORKER_HEARTBEAT_STATUS_UNSPECIFIED
+            - WORKER_HEARTBEAT_STATUS_ACCEPTED
+          type: string
+          format: enum
+        ackToken:
+          type: string
+          description: |-
+            On ACCEPTED, the token acknowledges the originating request's version.
+             The SDK sends it back as HeartbeatVersion.last_ack_token on its next request.
+          format: bytes
     RegisterNamespaceRequest:
       type: object
       properties:
@@ -16805,6 +17012,25 @@ components:
       properties:
         nonRetryable:
           type: boolean
+    SessionInfo:
+      type: object
+      properties:
+        exclusiveWorker:
+          type: boolean
+          description: |-
+            True when the workflow is bound to a single-session worker. Such a
+             binding never moves to another worker.
+        workerQueue:
+          type: string
+          description: |-
+            The sticky queue of the worker the workflow is bound to: the stable
+             identity of a single-session worker, or the worker instance key of a
+             multi-session worker. History has no other record of it, so the server
+             needs it to restore the binding when it rebuilds the workflow from
+             history. Always set.
+      description: |-
+        EXPERIMENTAL. Subject to redesign or removal.
+         How a workflow is bound to a worker.
     SetCurrentDeploymentRequest:
       type: object
       properties:
@@ -17288,6 +17514,27 @@ components:
             Link to be associated with the WorkflowExecutionSignaled event.
              Added on the response to propagate the backlink.
              Available from Temporal server 1.31 and up.
+    SingleSessionOptions:
+      type: object
+      properties:
+        stableIdentity:
+          type: string
+          description: |-
+            Identity the binding is stored under. Required; must be non-empty.
+             Reuse it across restarts of the same session, not across concurrently
+             running workers. If multiple workers poll with the same stable_identity
+             concurrently, the server treats them as pollers of a single worker and
+             process affinity is lost.
+
+             Note: this is the name of the worker's sticky queue, specified by the user.
+             Note: we are currently unsure how this will evolve. May be deprecated as
+             the session model develops.
+      description: |-
+        EXPERIMENTAL. Subject to redesign or removal.
+         Service exactly one session for the worker's lifetime, including across
+         process restarts with the same stable_identity. The first workflow this
+         worker picks up is bound to it, and from then on the worker only receives
+         that workflow's tasks, even after the workflow completes.
     StartActivityExecutionRequest:
       type: object
       properties:
@@ -17509,6 +17756,12 @@ components:
           $ref: '#/components/schemas/BatchOperationTerminateActivities'
         deleteActivitiesOperation:
           $ref: '#/components/schemas/BatchOperationDeleteActivities'
+        cancelNexusOperationsOperation:
+          $ref: '#/components/schemas/BatchOperationCancelNexusOperations'
+        terminateNexusOperationsOperation:
+          $ref: '#/components/schemas/BatchOperationTerminateNexusOperations'
+        deleteNexusOperationsOperation:
+          $ref: '#/components/schemas/BatchOperationDeleteNexusOperations'
     StartBatchOperationResponse:
       type: object
       properties: {}
@@ -17630,8 +17883,8 @@ components:
             - $ref: '#/components/schemas/TimeSkippingStatePropagation'
           description: |-
             Experimental.
-             The time-skipping state propagated from the parent workflow. This can be nil if no time skipping
-             has occurred or there is no previous run.
+             The time-skipping state propagated from the parent workflow.
+             Unset if no time-skipping state was propagated.
         versioningOverride:
           allOf:
             - $ref: '#/components/schemas/VersioningOverride'
@@ -17954,6 +18207,23 @@ components:
              Time-skipping state propagated by the execution that started this workflow.
              This field is intended for use by the Temporal server, for example when a schedule
              starts a workflow, and is not intended to be set by external clients.
+        eagerWorkerControlTaskQueue:
+          type: string
+          description: |-
+            Experimental. A dedicated per-worker Nexus task queue for control tasks sent to
+             the worker processing the eager Workflow Task. Used only when eager execution is accepted.
+        eagerWorkerCapabilities:
+          allOf:
+            - $ref: '#/components/schemas/StartWorkflowExecutionRequest_Capabilities'
+          description: |-
+            Experimental. SDK capabilities of the worker processing the eager Workflow Task.
+             Used only when eager execution is accepted.
+    StartWorkflowExecutionRequest_Capabilities:
+      type: object
+      properties:
+        supportsWorkflowHeartbeatNotification:
+          type: boolean
+          description: Experimental. Whether this worker supports Workflow heartbeat notifications.
     StartWorkflowExecutionResponse:
       type: object
       properties:
@@ -18087,6 +18357,36 @@ components:
          must be present to match anything.
          Relative expressions such as "last day of the month" or "third Monday" are not currently
          representable; callers must enumerate the concrete days they require.
+    TaskBinding:
+      type: object
+      properties:
+        operation:
+          enum:
+            - OPERATION_UNSPECIFIED
+            - OPERATION_ADD
+            - OPERATION_REMOVE
+          type: string
+          format: enum
+        taskToken:
+          type: string
+          description: Identifies a specific task attempt.
+          format: bytes
+      description: |-
+        A change to the set of task attempts bound to a worker. An attempt is bound while the worker
+         is responsible for reporting its outcome. If the worker's heartbeat lease expires while an
+         attempt is bound, the server may fail the attempt without waiting for its timeout, so it can be
+         retried on another worker.
+    TaskBindingDelta:
+      type: object
+      properties:
+        bindings:
+          type: array
+          items:
+            $ref: '#/components/schemas/TaskBinding'
+          description: |-
+            Applied in order. Retain every unacknowledged operation in its original order and append
+             newer operations until acknowledged, including removals of unacknowledged additions.
+      description: Cumulative binding changes since the heartbeat group's last acknowledged version.
     TaskIdBlock:
       type: object
       properties:
@@ -18401,7 +18701,7 @@ components:
       properties:
         enabled:
           type: boolean
-          description: Enables or disables time skipping for this workflow execution.
+          description: Enables or disables time skipping for this execution.
         fastForwardConfig:
           allOf:
             - $ref: '#/components/schemas/FastForwardConfig'
@@ -18409,9 +18709,10 @@ components:
         disablePropagation:
           type: boolean
           description: |-
-            By default, executions started by another execution (e.g. a child workflow of a parent workflow or
-             a schedule with the time-skipping policy enabled) inherit the "enabled" flag and skip time when possible.
-             This flag disables that inheritance.
+            By default, executions started by another execution (e.g. child workflows or workflows started by
+             a schedule with time skipping enabled) inherit the "enabled" flag at startup and skip time when possible.
+             This flag disables that inheritance. It does not prevent virtual-time inheritance or propagation
+             across runs within the same execution.
         maxSessionSkipCount:
           type: integer
           description: |-
@@ -18430,19 +18731,44 @@ components:
       description: |-
         The configuration for time skipping of an execution.
          When time skipping is enabled, virtual time advances automatically whenever there is no in-flight work.
-         Options like fast_forward, disable_propagation, and max_session_skip_count are provided for granular
+         Options like fast_forward_config, disable_propagation, and max_session_skip_count are provided for granular
          control of the execution's time skipping behavior. See each field's comment for a detailed explanation.
 
-         An example of workflows with time skipping:
+         Time skipping is automatic and per-execution.
+
+         Automatic: when enabled, time skipping advances virtual time to the next upcoming time point in the
+         execution while the execution is idle. Time does not skip while there is pending in-flight work.
+         A fast-forward target is also subject to automatic time-skipping rules: it does not force the clock to
+         advance past in-flight work. It only provides a target time to skip to when possible. Once the target
+         is reached, time skipping is disabled entirely for that execution.
+         Currently unsupported: forceful manual time skipping that directly advances virtual time by a specified
+         duration while work is in flight.
+
+         Per-execution: executions have isolated virtual clocks and time-skipping progress.
+         Holding time skipping for one execution does not hold time skipping for another, and advancing
+         one execution's clock does not advance another's.
+         For workflows, an execution is a chain of runs including retries, cron, and continue-as-new;
+         those runs share the execution's virtual clock.
+         Transitively related executions (e.g. child workflows or workflows started by a schedule) inherit the
+         starting execution's virtual time as their start time, then advance independently.
+
+         Examples of executions with time skipping:
          For workflows, an execution is a chain of runs including retries, cron, and continue-as-new.
          In-flight work includes activities, child workflows, Nexus operations, signal/cancel external workflow operations, etc.
          User timers are not classified as in-flight work and will be skipped over; the virtual clock may also skip to the
          time point of the registered fast-forward when there is no in-flight work.
          Whenever time is skipped, the skip count is incremented by one; max_session_skip_count bounds the number of skips allowed within a single time-skipping session.
          For child workflows, by default, if the parent execution is skipping time, the child execution will also skip time,
-         but a parent's fast_forward won't affect its child's execution. A flag is provided to disable propagation of the
-         "enabled" flag to child workflows; regardless of that flag, a child workflow inherits the virtual time from the
-         parent execution as its start time.
+         but a parent's fast-forward target only propagates to its child's execution if enable_fast_forward_propagation is set.
+         The `disable_propagation` flag is provided to disable propagation of the "enabled" flag to child workflows; regardless of that flag,
+         a child workflow inherits the virtual time from the parent execution as its start time.
+
+         For schedules, in-flight work includes running workflows started by the schedule when the overlap
+         policy is not ALLOW_ALL, active backfills, etc. Configure fast_forward_config to set a time bound for
+         a schedule's time skipping, so that a recurring schedule does not keep skipping to future actions indefinitely.
+         Workflows started by the schedule inherit the schedule's current virtual time as their start time,
+         then advance independently.
+
          Experimental. Might change in the future.
     TimeSkippingFastForwardInfo:
       type: object
@@ -18450,10 +18776,10 @@ components:
         fastForwardDuration:
           pattern: ^-?(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,9})?s$
           type: string
-          description: The client-supplied `fast_forward` duration.
+          description: The duration from FastForwardConfig.duration.
         fastForwardId:
           type: string
-          description: The client-supplied ID set alongside `fast_forward` duration.
+          description: The client-supplied ID from FastForwardConfig.id.
         targetTime:
           type: string
           description: The target virtual time at which the fast-forward completes.
@@ -18470,8 +18796,8 @@ components:
         currentTime:
           type: string
           description: |-
-            Current virtual time of the execution. If the execution hasn't skipped
-             any time yet, it will be the same as wall clock time.
+            Current virtual time of the execution. It is the same as wall clock time if the execution has
+             neither skipped time itself nor inherited any skipped duration.
           format: date-time
         effectiveConfig:
           allOf:
@@ -18492,7 +18818,7 @@ components:
              A new session begins — and this resets to 0 — each time `max_session_skip_count` is updated.
           format: int32
       description: |-
-        Describes the current time-skipping state of a workflow execution.
+        Describes the current time-skipping state of an execution.
          Experimental. Might change in the future.
     TimeSkippingStatePropagation:
       type: object
@@ -18501,11 +18827,13 @@ components:
           pattern: ^-?(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,9})?s$
           type: string
           description: |-
-            The time skipped by the previous run. It is propagated both to executions started by the
-             current execution and through a chain of runs (CaN, cron, retry).
+            The accumulated skipped duration inherited from the execution or previous run that started this run.
+             It is propagated both to newly started executions and through a chain of runs (continue-as-new, cron, retry).
         fastForwardTargetTime:
           type: string
-          description: The fast-forward target time. It only propagates across a chain of runs within the same execution.
+          description: |-
+            The fast-forward target time. It propagates across a chain of runs within the same execution, and to
+             transitively related executions when FastForwardConfig.enable_fast_forward_propagation is set.
           format: date-time
         initialSkipCount:
           type: integer
@@ -19200,11 +19528,7 @@ components:
         updateTime:
           type: string
           description: |-
-            Experimental.
-             The Workflow Execution time when the options were updated. When time skipping is
-             enabled, this is the workflow's virtual time rather than wall-clock time.
-
-             This timestamp cannot be used for time-skipping fast-forward verification,
+            Deprecated. Not populated by the server; for time-skipping fast-forward verification,
              use `fast_forward_id` in `PollWorkflowExecutionTimeSkippingRequest` instead.
           format: date-time
     UpdateWorkflowExecutionRequest:
@@ -19515,6 +19839,12 @@ components:
              user specified timeout, API call returns even if specified stage is not reached.
           format: enum
       description: Specifies client's intent to wait for Update results.
+    WorkerActivityInfo:
+      type: object
+      properties:
+        delta:
+          $ref: '#/components/schemas/TaskBindingDelta'
+      description: Activity binding information reported by a worker.
     WorkerConfig:
       type: object
       properties:
@@ -19946,6 +20276,21 @@ components:
           allOf:
             - $ref: '#/components/schemas/EnvironmentInfo'
           description: Information about the environment this SDK is running in.
+        sessionOptions:
+          allOf:
+            - $ref: '#/components/schemas/WorkerSessionOptions'
+          description: |-
+            The worker's session options, as sent on its polls. Lets the server recognize a multi-session worker that has
+             stopped, so it can move the workflows bound to it to other workers. Unset for a worker without sessions.
+             Not used in the case of single-session workers.
+        activityInfo:
+          allOf:
+            - $ref: '#/components/schemas/WorkerActivityInfo'
+          description: |-
+            Cumulative activity binding changes for RecordWorkerHeartbeatRequest's version range.
+             Only sent through RecordWorkerHeartbeat, which acknowledges the reported version.
+             Only set when the namespace advertises automatic_activity_rescheduling.
+             Omitted from worker visibility responses.
       description: |-
         Worker info message, contains information about the worker and its current state.
          All information is provided by the worker itself.
@@ -20068,7 +20413,7 @@ components:
           type: integer
           description: |-
             Number of pollers this poller pool is currently targeting, which may differ from current_pollers.
-             0 if unknown, such as a poller pool of fixed size.
+             0 if the SDK does not report a target. See is_autoscaling for whether the target can change.
           format: int32
     WorkerSelector:
       type: object
@@ -20080,6 +20425,31 @@ components:
         This is used to send commands to a specific worker or a group of workers.
          Right now, it is used to send commands to a specific worker instance.
          Will be extended to be able to send command to multiple workers.
+    WorkerSessionOptions:
+      type: object
+      properties:
+        singleSession:
+          allOf:
+            - $ref: '#/components/schemas/SingleSessionOptions'
+          description: If specified, the worker only polls for work belonging to its session.
+        multiSession:
+          allOf:
+            - $ref: '#/components/schemas/MultiSessionOptions'
+          description: If specified, the worker can service multiple sessions at once.
+      description: |-
+        EXPERIMENTAL. Subject to redesign or removal.
+         Sent on workflow and activity polls. Presence means this worker can service
+         sessions. Currently, the only supported Session type is Workflow Session
+         (aka Workflow-as-Session). A Workflow that is bound to a worker servicing sessions
+         can receive both workflow tasks and activity tasks of an execution.
+
+         The server routes a session's work to the worker's sticky queue, so the
+         sticky queue name depends on the admission mode:
+           * single_session: the worker polls only its sticky queue, named after
+             SingleSessionOptions.stable_identity.
+           * multi_session: the worker polls the normal queue and its sticky queue,
+             named after the poll's worker_instance_key.
+         The server rejects sticky polls whose name does not follow this rule.
     WorkerSlotsInfo:
       type: object
       properties:
@@ -20655,7 +21025,7 @@ components:
         timeSkippingConfig:
           allOf:
             - $ref: '#/components/schemas/TimeSkippingConfig'
-          description: "Experimental.\n The time-skipping configuration for this workflow execution.\n When `fast_forward` is set, time will be fast-forwarded to a future point relative\n to the current workflow timestamp. Each call takes effect, even if\n `fast_forward` is set to the same duration, since the target time is recalculated\n from the current timestamp on every call.\n\n This field must be updated as a whole; updating individual sub-fields is not supported.\n When setting the update mask in `UpdateWorkflowExecutionOptionsRequest`, \n `BatchOperationUpdateWorkflowExecutionOptions`, etc., use a mask that covers the entire field."
+          description: "Experimental.\n The time-skipping configuration for this workflow execution.\n When enabled is true and fast_forward_config is set, time will be fast-forwarded to a future point\n relative to the current workflow virtual time. Each update that applies time_skipping_config\n recalculates the target from the current virtual time, even if fast_forward_config.duration is unchanged.\n\n This field must be updated as a whole; updating individual sub-fields is not supported.\n When setting the update mask in `UpdateWorkflowExecutionOptionsRequest`, \n `BatchOperationUpdateWorkflowExecutionOptions`, etc., use a mask that covers the entire field."
     WorkflowExecutionOptionsUpdatedEventAttributes:
       type: object
       properties:
@@ -21034,12 +21404,21 @@ components:
             - $ref: '#/components/schemas/TimeSkippingStatePropagation'
           description: |-
             Experimental.
-             The time-skipping state propagated from a previous run of this workflow. This can be nil
-             if no time skipping has occurred or there is no previous run.
+             The time-skipping state inherited from the execution or previous run that started this run.
+             Unset if no time-skipping state was propagated.
         propagatedNexusSerializationContext:
           allOf:
             - $ref: '#/components/schemas/PropagatedSerializationContext'
           description: Serialization context propagated from the Nexus caller that started this workflow.
+        inheritedSessionInfo:
+          allOf:
+            - $ref: '#/components/schemas/SessionInfo'
+          description: |-
+            Session info this run inherited from the previous run (continue-as-new or retry), so the server
+             can rebuild it from history. Nil when the previous run was not bound or this run is on a different
+             task queue. Child workflows never inherit it.
+             Used internally by the server; SDKs should not read or interpret this field.
+             EXPERIMENTAL. Subject to redesign or removal.
       description: Always the first event in workflow history
     WorkflowExecutionTerminatedEventAttributes:
       type: object
@@ -21062,7 +21441,7 @@ components:
         disabledAfterFastForward:
           type: boolean
           description: |-
-            When true, time skipping has been stopped automatically due to a call to fast_forward completing.
+            When true, time skipping has been stopped automatically because the fast-forward reached its target time.
              (-- api-linter: core::0140::prepositions=disabled
                  aip.dev/not-precedent: "after" is used to indicate temporal ordering. --)
         wallClockTime:
@@ -21071,7 +21450,7 @@ components:
           format: date-time
       description: |-
         Attributes for an event indicating that time skipping state changed for a workflow execution:
-         either time was advanced, or time skipping was stopped automatically due to the fast_forward completing.
+         either time was advanced, or time skipping was stopped automatically when the fast-forward completed.
          The worker_may_ignore field in HistoryEvent should always be set true for this event.
          Experimental. Might change in the future.
     WorkflowExecutionTimedOutEventAttributes:
@@ -21720,6 +22099,14 @@ components:
             Used by server internally to properly reapply build ID redirects to an execution
              when rebuilding it from events.
              Deprecated. This field should be cleaned up when versioning-2 API is removed. [cleanup-experimental-wv]
+        sessionInfo:
+          allOf:
+            - $ref: '#/components/schemas/SessionInfo'
+          description: |-
+            Session info of this workflow as of this task start, so the server can rebuild it from history (for
+             example on reset). Nil when the workflow is not bound to a worker.
+             Used internally by the server; SDKs should not read or interpret this field.
+             EXPERIMENTAL. Subject to redesign or removal.
     WorkflowTaskTimedOutEventAttributes:
       type: object
       properties:

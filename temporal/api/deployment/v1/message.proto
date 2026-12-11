@@ -171,9 +171,9 @@ message WorkerDeploymentVersionInfo {
     // - `UpdateWorkerDeploymentVersionMetadata`
     string last_modifier_identity = 17;
 
-    // Status of the compute configuration for this Version, covering both compute
-    // provider connectivity and any concerns found with the configuration itself.
-    ComputeStatus compute_status = 18;
+    // Optional. Set when the Version has any compute configured. Represents the outcome of
+    // the last compute configuration validation.
+    temporal.api.compute.v1.ComputeConfigValidationStatus compute_config_validation_status = 18;
 }
 
 // Information about workflow drainage to help the user determine when it is safe
@@ -188,8 +188,10 @@ message VersionDrainageInfo {
     google.protobuf.Timestamp last_checked_time = 3;
 }
 
-// ComputeStatus represents compute-related configuration and health for a Worker Deployment Version.
+// Deprecated: use `ComputeConfigValidationStatus`.
 message ComputeStatus {
+    option deprecated = true;
+
     // ProviderValidationStatus represents the result of the most recent
     // connectivity check between Temporal and a customer's compute provider.
     message ProviderValidationStatus {
@@ -199,34 +201,9 @@ message ComputeStatus {
         // Timestamp of the last validation check.
         google.protobuf.Timestamp last_check_time = 2;
     }
-    // Deprecated: reported as a finding with type CONFIG_FINDING_TYPE_PROVIDER_UNREACHABLE.
+    // Deprecated: use `compute_config_validation_status`, which reports this as a finding with
+    // type COMPUTE_CONFIG_FINDING_TYPE_PROVIDER_UNREACHABLE.
     ProviderValidationStatus provider_validation = 1 [deprecated = true];
-
-    ConfigValidationStatus config_validation = 2;
-}
-
-// ConfigValidationStatus is the outcome of the most recent validation of a Worker Deployment
-// Version's compute configuration.
-message ConfigValidationStatus {
-    google.protobuf.Timestamp last_validation_time = 1;
-
-    // Empty if the last validation found no concerns.
-    repeated ConfigFinding findings = 2;
-}
-
-message ConfigFinding {
-    temporal.api.enums.v1.ConfigFindingSeverity severity = 1;
-
-    temporal.api.enums.v1.ConfigFindingType type = 2;
-
-    // Human-readable description of the finding.
-    string message = 3;
-
-    // Empty when the finding is not about a particular scaling group or regionId.
-    string scaling_group = 4;
-    string region_id = 5;
-
-    google.protobuf.Timestamp validation_time = 6;
 }
 
 // A Worker Deployment (Deployment, for short) represents all workers serving
@@ -300,8 +277,11 @@ message WorkerDeploymentInfo {
         // Cleared if the version becomes current or ramping again.
         google.protobuf.Timestamp last_deactivation_time = 10;
         temporal.api.compute.v1.ComputeConfigSummary compute_config = 13;
-        // ComputeStatus represents compute-related configuration and healthchecks.
-        ComputeStatus compute_status = 14;
+        // Deprecated: use `compute_config_validation_status`.
+        ComputeStatus compute_status = 14 [deprecated = true];
+        // Optional. Set when the Version has any compute configured. Represents the outcome of
+        // the last compute configuration validation.
+        temporal.api.compute.v1.ComputeConfigValidationStatus compute_config_validation_status = 15;
     }
 }
 

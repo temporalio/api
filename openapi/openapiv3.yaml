@@ -11379,6 +11379,42 @@ components:
         ComputeConfig stores configuration that helps a worker control plane
          controller understand *when* and *how* to respond to worker lifecycle
          events.
+    ComputeConfigFinding:
+      type: object
+      properties:
+        severity:
+          enum:
+            - COMPUTE_CONFIG_FINDING_SEVERITY_UNSPECIFIED
+            - COMPUTE_CONFIG_FINDING_SEVERITY_WARNING
+            - COMPUTE_CONFIG_FINDING_SEVERITY_ERROR
+          type: string
+          description: Whether the finding is advisory, or part of the configuration will not work until corrected.
+          format: enum
+        type:
+          enum:
+            - COMPUTE_CONFIG_FINDING_TYPE_UNSPECIFIED
+            - COMPUTE_CONFIG_FINDING_TYPE_UNCOVERED_REGION
+            - COMPUTE_CONFIG_FINDING_TYPE_UNMATCHED_SCALING_GROUP
+            - COMPUTE_CONFIG_FINDING_TYPE_UNSCOPED_SCALING_GROUP
+            - COMPUTE_CONFIG_FINDING_TYPE_PROVIDER_NOT_SUPPORTED
+            - COMPUTE_CONFIG_FINDING_TYPE_PROVIDER_UNREACHABLE
+          type: string
+          format: enum
+        message:
+          type: string
+          description: Human-readable description of the finding.
+        scalingGroup:
+          type: string
+          description: Set when the finding is specific to one scaling group.
+        regionId:
+          type: string
+          description: Set when the finding is specific to one regionId.
+        validationTime:
+          type: string
+          format: date-time
+      description: |-
+        A single concern found with a compute configuration. One validation run can report several,
+         of differing severities, each about a different part of the configuration.
     ComputeConfigScalingGroup:
       type: object
       properties:
@@ -11458,6 +11494,23 @@ components:
           additionalProperties:
             $ref: '#/components/schemas/ComputeConfigScalingGroupSummary'
       description: A subset of information in ComputeConfig optimized for list views.
+    ComputeConfigValidationStatus:
+      type: object
+      properties:
+        lastValidationTime:
+          type: string
+          description: |-
+            When the configuration was last validated. The Service re-validates periodically, so this
+             advances even when the configuration has not changed.
+          format: date-time
+        findings:
+          type: array
+          items:
+            $ref: '#/components/schemas/ComputeConfigFinding'
+          description: Empty if the last validation found no concerns.
+      description: |-
+        ComputeConfigValidationStatus is the outcome of the most recent validation of a Worker Deployment
+         Version's compute configuration.
     ComputeProvider:
       type: object
       properties:
@@ -11514,10 +11567,10 @@ components:
         providerValidation:
           allOf:
             - $ref: '#/components/schemas/ComputeStatus_ProviderValidationStatus'
-          description: 'Deprecated: reported as a finding with type CONFIG_FINDING_TYPE_PROVIDER_UNREACHABLE.'
-        configValidation:
-          $ref: '#/components/schemas/ConfigValidationStatus'
-      description: ComputeStatus represents compute-related configuration and health for a Worker Deployment Version.
+          description: |-
+            Deprecated: use `compute_config_validation_status`, which reports this as a finding with
+             type COMPUTE_CONFIG_FINDING_TYPE_PROVIDER_UNREACHABLE.
+      description: 'Deprecated: use `ComputeConfigValidationStatus`.'
     ComputeStatus_ProviderValidationStatus:
       type: object
       properties:
@@ -11553,37 +11606,6 @@ components:
           $ref: '#/components/schemas/ConcurrencyLimit'
         metadata:
           $ref: '#/components/schemas/ConfigMetadata'
-    ConfigFinding:
-      type: object
-      properties:
-        severity:
-          enum:
-            - CONFIG_FINDING_SEVERITY_UNSPECIFIED
-            - CONFIG_FINDING_SEVERITY_WARNING
-            - CONFIG_FINDING_SEVERITY_ERROR
-          type: string
-          format: enum
-        type:
-          enum:
-            - CONFIG_FINDING_TYPE_UNSPECIFIED
-            - CONFIG_FINDING_TYPE_UNCOVERED_REGION
-            - CONFIG_FINDING_TYPE_UNMATCHED_SCALING_GROUP
-            - CONFIG_FINDING_TYPE_UNSCOPED_SCALING_GROUP
-            - CONFIG_FINDING_TYPE_PROVIDER_NOT_SUPPORTED
-            - CONFIG_FINDING_TYPE_PROVIDER_UNREACHABLE
-          type: string
-          format: enum
-        message:
-          type: string
-          description: Human-readable description of the finding.
-        scalingGroup:
-          type: string
-          description: Empty when the finding is not about a particular scaling group or regionId.
-        regionId:
-          type: string
-        validationTime:
-          type: string
-          format: date-time
     ConfigMetadata:
       type: object
       properties:
@@ -11599,20 +11621,6 @@ components:
           type: string
           description: Time of the last update.
           format: date-time
-    ConfigValidationStatus:
-      type: object
-      properties:
-        lastValidationTime:
-          type: string
-          format: date-time
-        findings:
-          type: array
-          items:
-            $ref: '#/components/schemas/ConfigFinding'
-          description: Empty if the last validation found no concerns.
-      description: |-
-        ConfigValidationStatus is the outcome of the most recent validation of a Worker Deployment
-         Version's compute configuration.
     CountActivityExecutionsResponse:
       type: object
       properties:
@@ -19724,7 +19732,14 @@ components:
       description: Used to validate the compute config without attaching it to a Worker Deployment Version.
     ValidateWorkerDeploymentVersionComputeConfigResponse:
       type: object
-      properties: {}
+      properties:
+        findings:
+          type: array
+          items:
+            $ref: '#/components/schemas/ComputeConfigFinding'
+          description: |-
+            Concerns found with the submitted configuration. Empty if validation found none.
+             Findings that make the configuration unusable are returned as an error instead.
     VersionDrainageInfo:
       type: object
       properties:
@@ -20071,7 +20086,13 @@ components:
         computeStatus:
           allOf:
             - $ref: '#/components/schemas/ComputeStatus'
-          description: ComputeStatus represents compute-related configuration and healthchecks.
+          description: 'Deprecated: use `compute_config_validation_status`.'
+        computeConfigValidationStatus:
+          allOf:
+            - $ref: '#/components/schemas/ComputeConfigValidationStatus'
+          description: |-
+            Optional. Set when the Version has any compute configured. Represents the outcome of
+             the last compute configuration validation.
     WorkerDeploymentOptions:
       type: object
       properties:
@@ -20224,12 +20245,12 @@ components:
              - `CreateWorkerDeploymentVersion`
              - `UpdateWorkerDeploymentVersionComputeConfig`
              - `UpdateWorkerDeploymentVersionMetadata`
-        computeStatus:
+        computeConfigValidationStatus:
           allOf:
-            - $ref: '#/components/schemas/ComputeStatus'
+            - $ref: '#/components/schemas/ComputeConfigValidationStatus'
           description: |-
-            Status of the compute configuration for this Version, covering both compute
-             provider connectivity and any concerns found with the configuration itself.
+            Optional. Set when the Version has any compute configured. Represents the outcome of
+             the last compute configuration validation.
       description: |-
         A Worker Deployment Version (Version, for short) represents all workers of the same
          code and config within a Deployment. Workers of the same Version are expected to

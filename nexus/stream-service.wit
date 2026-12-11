@@ -201,6 +201,18 @@ interface stream-service {
     last-offset: option<list<u8>>,
   }
 
+  /// @nexus.doc "Wait for the earlier appends of the caller. A refused append fails it."
+  /// @nexus.proto "temporal.api.sdk.v1.FlushStreamRequest"
+  record flush-stream-request {
+    stream-ref: stream-ref,
+  }
+
+  /// @nexus.proto "temporal.api.sdk.v1.FlushStreamResponse"
+  record flush-stream-response {
+    /// @nexus.doc "The offset of the last Record the caller wrote. Empty when it wrote none."
+    last-offset: option<list<u8>>,
+  }
+
   /// @nexus.doc "Read Records after an offset."
   /// @nexus.proto "temporal.api.sdk.v1.ReadRecordsRequest"
   record read-records-request {
@@ -240,13 +252,20 @@ interface stream-service {
     constructor(stream-ref: stream-ref, created: option<bool>);
 
     // The Workflow `append` has no `producer`, because the request field has a Workflow source.
-    /// @nexus.doc "Append values, and return the offset of the last Record of the batch."
+    // TODO: implement no-wait for typescript and dotnet. Until then their append waits.
+    /// @nexus.doc "Append values. The call returns before the Store writes them."
     /// @nexus.operation "append-records"
     /// @nexus.varargs "records"
+    /// @nexus.no-wait python="append_records_no_wait"
     append: func(
       records: list<append-record>,
       producer: option<producer>,
-    ) -> append-records-response;
+    );
+
+    /// @nexus.doc
+    ///   "Wait until the Store has answered every earlier append, and return the last offset."
+    /// @nexus.operation "flush-stream"
+    flush: func() -> flush-stream-response;
 
     /// @nexus.doc
     ///   "Read one page of Records. The poll iterator keeps reading after a page with no Record."
@@ -274,6 +293,11 @@ interface stream-service {
   /// @nexus.operation name="AppendRecords"
   /// @nexus.api-omit
   append-records: func(request: append-records-request) -> append-records-response;
+
+  /// @nexus.doc "Wait for the earlier appends of the caller. For Workflow code, Core answers it."
+  /// @nexus.operation name="FlushStream"
+  /// @nexus.api-omit
+  flush-stream: func(request: flush-stream-request) -> flush-stream-response;
 
   // A WIT stream cannot cross a Nexus call, so the iterator requests one page at a time.
   /// @nexus.doc "A long poll. It fails with NOT_FOUND for a Stream that was never created."

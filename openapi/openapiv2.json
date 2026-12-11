@@ -15346,14 +15346,10 @@
       "properties": {
         "providerValidation": {
           "$ref": "#/definitions/ComputeStatusProviderValidationStatus",
-          "description": "provider_validation encapsulates the health signal for validating the compute provider."
+          "description": "Deprecated: reported as a finding with type CONFIG_FINDING_TYPE_PROVIDER_UNREACHABLE."
         },
-        "configWarnings": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "Concerns with the compute configuration that do not prevent it from being used, for\nexample a scaling group with no `region_ids` on a replicated Namespace, or a regionId\nthe Namespace has a replica in that no scaling group serves."
+        "configValidation": {
+          "$ref": "#/definitions/v1ConfigValidationStatus"
         }
       },
       "description": "ComputeStatus represents compute-related configuration and health for a Worker Deployment Version."
@@ -15379,6 +15375,55 @@
         }
       }
     },
+    "v1ConfigFinding": {
+      "type": "object",
+      "properties": {
+        "severity": {
+          "$ref": "#/definitions/v1ConfigFindingSeverity"
+        },
+        "type": {
+          "$ref": "#/definitions/v1ConfigFindingType"
+        },
+        "message": {
+          "type": "string",
+          "description": "Human-readable description of the finding."
+        },
+        "scalingGroup": {
+          "type": "string",
+          "description": "Empty when the finding is not about a particular scaling group or regionId."
+        },
+        "regionId": {
+          "type": "string"
+        },
+        "validationTime": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "v1ConfigFindingSeverity": {
+      "type": "string",
+      "enum": [
+        "CONFIG_FINDING_SEVERITY_UNSPECIFIED",
+        "CONFIG_FINDING_SEVERITY_WARNING",
+        "CONFIG_FINDING_SEVERITY_ERROR"
+      ],
+      "default": "CONFIG_FINDING_SEVERITY_UNSPECIFIED",
+      "description": "Severity of a finding reported against a Worker Deployment Version's compute configuration.\n\n - CONFIG_FINDING_SEVERITY_WARNING: The configuration is usable, but may not behave the way the user intends.\n - CONFIG_FINDING_SEVERITY_ERROR: The Version will not run workers for the part of the configuration this finding is\nabout until it is corrected."
+    },
+    "v1ConfigFindingType": {
+      "type": "string",
+      "enum": [
+        "CONFIG_FINDING_TYPE_UNSPECIFIED",
+        "CONFIG_FINDING_TYPE_UNCOVERED_REGION",
+        "CONFIG_FINDING_TYPE_UNMATCHED_SCALING_GROUP",
+        "CONFIG_FINDING_TYPE_UNSCOPED_SCALING_GROUP",
+        "CONFIG_FINDING_TYPE_PROVIDER_NOT_SUPPORTED",
+        "CONFIG_FINDING_TYPE_PROVIDER_UNREACHABLE"
+      ],
+      "default": "CONFIG_FINDING_TYPE_UNSPECIFIED",
+      "description": " - CONFIG_FINDING_TYPE_UNCOVERED_REGION: The Namespace has a replica in a regionId that no scaling group serves.\n - CONFIG_FINDING_TYPE_UNMATCHED_SCALING_GROUP: A scaling group's `region_ids` match no regionId the Namespace runs in.\n - CONFIG_FINDING_TYPE_UNSCOPED_SCALING_GROUP: A scaling group sets no `region_ids`, so it serves any regionId no other group covers,\nincluding replicas added later.\n - CONFIG_FINDING_TYPE_PROVIDER_NOT_SUPPORTED: The compute provider is not supported.\n - CONFIG_FINDING_TYPE_PROVIDER_UNREACHABLE: The compute provider could not be reached, or the configured compute resource could not\nbe accessed with the supplied credentials."
+    },
     "v1ConfigMetadata": {
       "type": "object",
       "properties": {
@@ -15396,6 +15441,24 @@
           "description": "Time of the last update."
         }
       }
+    },
+    "v1ConfigValidationStatus": {
+      "type": "object",
+      "properties": {
+        "lastValidationTime": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1ConfigFinding"
+          },
+          "description": "Empty if the last validation found no concerns."
+        }
+      },
+      "description": "ConfigValidationStatus is the outcome of the most recent validation of a Worker Deployment\nVersion's compute configuration."
     },
     "v1ContinueAsNewInitiator": {
       "type": "string",

@@ -11514,15 +11514,9 @@ components:
         providerValidation:
           allOf:
             - $ref: '#/components/schemas/ComputeStatus_ProviderValidationStatus'
-          description: provider_validation encapsulates the health signal for validating the compute provider.
-        configWarnings:
-          type: array
-          items:
-            type: string
-          description: |-
-            Concerns with the compute configuration that do not prevent it from being used, for
-             example a scaling group with no `region_ids` on a replicated Namespace, or a regionId
-             the Namespace has a replica in that no scaling group serves.
+          description: 'Deprecated: reported as a finding with type CONFIG_FINDING_TYPE_PROVIDER_UNREACHABLE.'
+        configValidation:
+          $ref: '#/components/schemas/ConfigValidationStatus'
       description: ComputeStatus represents compute-related configuration and health for a Worker Deployment Version.
     ComputeStatus_ProviderValidationStatus:
       type: object
@@ -11559,6 +11553,37 @@ components:
           $ref: '#/components/schemas/ConcurrencyLimit'
         metadata:
           $ref: '#/components/schemas/ConfigMetadata'
+    ConfigFinding:
+      type: object
+      properties:
+        severity:
+          enum:
+            - CONFIG_FINDING_SEVERITY_UNSPECIFIED
+            - CONFIG_FINDING_SEVERITY_WARNING
+            - CONFIG_FINDING_SEVERITY_ERROR
+          type: string
+          format: enum
+        type:
+          enum:
+            - CONFIG_FINDING_TYPE_UNSPECIFIED
+            - CONFIG_FINDING_TYPE_UNCOVERED_REGION
+            - CONFIG_FINDING_TYPE_UNMATCHED_SCALING_GROUP
+            - CONFIG_FINDING_TYPE_UNSCOPED_SCALING_GROUP
+            - CONFIG_FINDING_TYPE_PROVIDER_NOT_SUPPORTED
+            - CONFIG_FINDING_TYPE_PROVIDER_UNREACHABLE
+          type: string
+          format: enum
+        message:
+          type: string
+          description: Human-readable description of the finding.
+        scalingGroup:
+          type: string
+          description: Empty when the finding is not about a particular scaling group or regionId.
+        regionId:
+          type: string
+        validationTime:
+          type: string
+          format: date-time
     ConfigMetadata:
       type: object
       properties:
@@ -11574,6 +11599,20 @@ components:
           type: string
           description: Time of the last update.
           format: date-time
+    ConfigValidationStatus:
+      type: object
+      properties:
+        lastValidationTime:
+          type: string
+          format: date-time
+        findings:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConfigFinding'
+          description: Empty if the last validation found no concerns.
+      description: |-
+        ConfigValidationStatus is the outcome of the most recent validation of a Worker Deployment
+         Version's compute configuration.
     CountActivityExecutionsResponse:
       type: object
       properties:

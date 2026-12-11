@@ -199,13 +199,34 @@ message ComputeStatus {
         // Timestamp of the last validation check.
         google.protobuf.Timestamp last_check_time = 2;
     }
-    // provider_validation encapsulates the health signal for validating the compute provider.
-    ProviderValidationStatus provider_validation = 1;
+    // Deprecated: reported as a finding with type CONFIG_FINDING_TYPE_PROVIDER_UNREACHABLE.
+    ProviderValidationStatus provider_validation = 1 [deprecated = true];
 
-    // Concerns with the compute configuration that do not prevent it from being used, for
-    // example a scaling group with no `region_ids` on a replicated Namespace, or a regionId
-    // the Namespace has a replica in that no scaling group serves.
-    repeated string config_warnings = 2;
+    ConfigValidationStatus config_validation = 2;
+}
+
+// ConfigValidationStatus is the outcome of the most recent validation of a Worker Deployment
+// Version's compute configuration.
+message ConfigValidationStatus {
+    google.protobuf.Timestamp last_validation_time = 1;
+
+    // Empty if the last validation found no concerns.
+    repeated ConfigFinding findings = 2;
+}
+
+message ConfigFinding {
+    temporal.api.enums.v1.ConfigFindingSeverity severity = 1;
+
+    temporal.api.enums.v1.ConfigFindingType type = 2;
+
+    // Human-readable description of the finding.
+    string message = 3;
+
+    // Empty when the finding is not about a particular scaling group or regionId.
+    string scaling_group = 4;
+    string region_id = 5;
+
+    google.protobuf.Timestamp validation_time = 6;
 }
 
 // A Worker Deployment (Deployment, for short) represents all workers serving

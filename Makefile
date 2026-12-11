@@ -192,7 +192,7 @@ system-nexus-wit-install:
 # TODO: install a nexgen release with `@nexus.no-wait` and `@nexus.impl` in place of this commit.
 nex-gen-install:
 	printf $(COLOR) "Install nexgen if missing..."
-	command -v $(NEX_GEN) >/dev/null || cargo install nexgen --git https://github.com/temporalio/nexgen.git --rev 911e514ba7b1024f20601b7c8ed392c5f9ee1eab --locked --features advanced
+	command -v $(NEX_GEN) >/dev/null || cargo install nexgen --git https://github.com/temporalio/nexgen.git --rev 4468293967441ad6fa96ae51729c738e1e2f3180 --locked --features advanced
 
 ##### Clean #####
 clean:

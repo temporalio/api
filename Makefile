@@ -192,7 +192,7 @@ system-nexus-wit-install:
 # TODO: install the nexgen release that has `@nexus.no-wait`, in place of its commit.
 nex-gen-install:
 	printf $(COLOR) "Install nexgen if missing..."
-	command -v $(NEX_GEN) >/dev/null || cargo install nexgen --git https://github.com/temporalio/nexgen.git --rev 86ccdcaa42b710dcce1a1063a2ffbade7dcd971a --locked --features advanced
+	command -v $(NEX_GEN) >/dev/null || cargo install nexgen --git https://github.com/temporalio/nexgen.git --rev c03f2ede0e63d8ff4e3241832d02985bc267cf4d --locked --features advanced
 
 ##### Clean #####
 clean:

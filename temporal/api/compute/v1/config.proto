@@ -11,8 +11,10 @@ option csharp_namespace = "Temporalio.Api.Compute.V1";
 
 import "temporal/api/compute/v1/provider.proto";
 import "temporal/api/compute/v1/scaler.proto";
+import "temporal/api/enums/v1/compute.proto";
 import "temporal/api/enums/v1/task_queue.proto";
 import "google/protobuf/field_mask.proto";
+import "google/protobuf/timestamp.proto";
 
 message ComputeConfigScalingGroup {
     // Optional. The set of task queue types this scaling group serves.
@@ -70,4 +72,37 @@ message ComputeConfigScalingGroupSummary {
     repeated temporal.api.enums.v1.TaskQueueType task_queue_types = 1;
     string provider_type = 2;
     repeated string region_ids = 3;
+}
+
+// ComputeConfigValidationStatus is the outcome of the most recent validation of a Worker Deployment
+// Version's compute configuration.
+message ComputeConfigValidationStatus {
+    // When the configuration was last validated. The Service re-validates periodically, so this
+    // advances even when the configuration has not changed.
+    google.protobuf.Timestamp last_validation_time = 1;
+
+    // Empty if the last validation found no concerns.
+    repeated ComputeConfigFinding findings = 2;
+}
+
+// A single concern found with a compute configuration. One validation run can report several,
+// of differing severities, each about a different part of the configuration.
+message ComputeConfigFinding {
+    // Whether the finding is advisory, or part of the configuration will not work until corrected.
+    temporal.api.enums.v1.ComputeConfigFindingSeverity severity = 1;
+
+    temporal.api.enums.v1.ComputeConfigFindingType type = 2;
+
+    // Human-readable description of the finding.
+    string message = 3;
+
+    // Set when the finding is specific to one scaling group.
+    string scaling_group = 4;
+
+    // Set when the finding is specific to one regionId.
+    string region_id = 5;
+
+    // When the validation run that reported this finding was performed. Findings reported together
+    // can differ here, since a run may reuse an earlier result instead of repeating a check.
+    google.protobuf.Timestamp validation_time = 6;
 }

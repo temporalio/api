@@ -189,9 +189,12 @@ system-nexus-wit-install:
 	printf $(COLOR) "Build and install protoc-gen-system-nexus-wit..."
 	@cd cmd/protoc-gen-system-nexus-wit && go install .
 
+# TODO: install a nexgen release with `@nexus.impl` in place of this commit.
 nex-gen-install:
 	printf $(COLOR) "Install nexgen if missing..."
-	command -v $(NEX_GEN) >/dev/null || cargo install nexgen --version "=0.2.15" --locked --features advanced
+	command -v $(NEX_GEN) >/dev/null || cargo install nexgen \
+		--git https://github.com/temporalio/nexgen.git \
+		--rev 9a5494570763c66d5c138378739ab94520c13614 --locked --features advanced
 
 ##### Clean #####
 clean:

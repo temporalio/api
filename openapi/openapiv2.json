@@ -12672,7 +12672,8 @@
           "type": "boolean",
           "description": "Request that the first activity task be returned directly in the start response instead of\nbeing dispatched through a task queue. If set to true, the caller is expected to have a\nworker available and capable of processing the task. The returned task will be marked as\nstarted. The server may ignore this request."
         }
-      }
+      },
+      "description": "Keep shared execution options in sync with temporal.api.activity.v1.ActivityOptions\nand temporal.api.activity.v1.NewActivityExecutionInfo. Schedule-controlled fields\nare intentionally excluded from NewActivityExecutionInfo."
     },
     "WorkflowServiceStartBatchOperationBody": {
       "type": "object",
@@ -14188,7 +14189,8 @@
           "type": "string",
           "description": "Time to wait before making the first activity task available for dispatch. This delay is not applied to retry attempts.\nWhen updated, the time is added to the original `schedule_time`, not to the current time.\nIf the resulting time is in the past, the task is made available for dispatch immediately."
         }
-      }
+      },
+      "description": "Keep shared execution options in sync with NewActivityExecutionInfo and\ntemporal.api.workflowservice.v1.StartActivityExecutionRequest."
     },
     "v1ActivityPropertiesModifiedExternallyEventAttributes": {
       "type": "object",
@@ -14203,15 +14205,6 @@
           "description": "If set, update the retry policy of the activity, replacing it with the specified one.\nThe number of attempts at the activity is preserved."
         }
       }
-    },
-    "v1ActivityScheduleActionInfo": {
-      "type": "object",
-      "properties": {
-        "activityType": {
-          "$ref": "#/definitions/v1ActivityType"
-        }
-      },
-      "description": "Configuration summary of an Activity action in Schedule List views."
     },
     "v1ActivitySessionOptions": {
       "type": "object",
@@ -17742,7 +17735,7 @@
           "description": "Priority metadata."
         }
       },
-      "description": "Options for starting a standalone activity from a Schedule.\nThe scheduler supplies namespace, request identity, completion callbacks, start timing,\nand ID reuse/conflict policies."
+      "description": "Options for starting a standalone activity from a Schedule.\nThe scheduler supplies namespace, request identity, completion callbacks, start timing,\nand ID reuse/conflict policies.\nKeep supported execution options in sync with ActivityOptions and\ntemporal.api.workflowservice.v1.StartActivityExecutionRequest."
     },
     "v1NewWorkflowExecutionInfo": {
       "type": "object",
@@ -19810,20 +19803,6 @@
         }
       }
     },
-    "v1ScheduleActionExecution": {
-      "type": "object",
-      "properties": {
-        "workflowExecution": {
-          "$ref": "#/definitions/v1WorkflowExecution",
-          "description": "A Workflow execution started by the Schedule."
-        },
-        "activityExecution": {
-          "$ref": "#/definitions/v1ActivityExecution",
-          "description": "A standalone Activity execution started by the Schedule."
-        }
-      },
-      "description": "Identifies an execution started by a Schedule within its namespace."
-    },
     "v1ScheduleActionResult": {
       "type": "object",
       "properties": {
@@ -19839,21 +19818,19 @@
         },
         "startWorkflowResult": {
           "$ref": "#/definitions/v1WorkflowExecution",
-          "description": "Deprecated. Use execution.workflow_execution. Still populated for Workflow actions."
+          "description": "Workflow execution started by this action, for Workflow actions."
         },
         "startWorkflowStatus": {
           "$ref": "#/definitions/v1WorkflowExecutionStatus",
-          "description": "Deprecated. Use workflow_status.\nStill populated for Workflow actions."
+          "description": "Last known Workflow execution status, for Workflow actions."
         },
-        "execution": {
-          "$ref": "#/definitions/v1ScheduleActionExecution",
-          "description": "Execution started by this action. Populated for Workflow and Activity actions."
-        },
-        "workflowStatus": {
-          "$ref": "#/definitions/v1WorkflowExecutionStatus"
+        "activityExecution": {
+          "$ref": "#/definitions/v1ActivityExecution",
+          "description": "Standalone Activity execution started by this action. Populated in DescribeSchedule."
         },
         "activityStatus": {
-          "$ref": "#/definitions/v1ActivityExecutionStatus"
+          "$ref": "#/definitions/v1ActivityExecutionStatus",
+          "description": "Last known Activity execution status. Populated in DescribeSchedule recent actions."
         }
       }
     },
@@ -19891,7 +19868,7 @@
             "type": "object",
             "$ref": "#/definitions/v1WorkflowExecution"
           },
-          "description": "Currently-running workflows started by this schedule. (There might be\nmore than one if the overlap policy allows overlaps.)\nNote that the run_ids in here are the original execution run ids as\nstarted by the schedule. If the workflows retried, did continue-as-new,\nor were reset, they might still be running but with a different run_id.\nDeprecated. Use running_executions. Still populated for Workflow actions."
+          "description": "Currently-running workflows started by this schedule. (There might be\nmore than one if the overlap policy allows overlaps.)\nNote that the run_ids in here are the original execution run ids as\nstarted by the schedule. If the workflows retried, did continue-as-new,\nor were reset, they might still be running but with a different run_id."
         },
         "recentActions": {
           "type": "array",
@@ -19931,13 +19908,13 @@
           "$ref": "#/definitions/v1TimeSkippingInfo",
           "description": "Experimental.\nInformation about time skipping for this schedule.\nIf the schedule has never enabled time skipping, this will be unset."
         },
-        "runningExecutions": {
+        "runningActivities": {
           "type": "array",
           "items": {
             "type": "object",
-            "$ref": "#/definitions/v1ScheduleActionExecution"
+            "$ref": "#/definitions/v1ActivityExecution"
           },
-          "description": "Currently running executions started by this Schedule.\nRun IDs identify the originally started executions."
+          "description": "Currently running standalone Activities started by this Schedule.\nRun IDs identify the originally started executions."
         }
       }
     },
@@ -19968,7 +19945,7 @@
         },
         "workflowType": {
           "$ref": "#/definitions/v1WorkflowType",
-          "description": "Deprecated. Use workflow_info.workflow_type. Still populated for Workflow actions."
+          "description": "Workflow type for Workflow actions."
         },
         "notes": {
           "type": "string",
@@ -19996,15 +19973,9 @@
           "type": "string",
           "format": "int64",
           "description": "Size of the schedule's internal state (including payloads) in bytes.\nDeprecated. This List field was never implemented."
-        },
-        "workflowInfo": {
-          "$ref": "#/definitions/v1WorkflowScheduleActionInfo"
-        },
-        "activityInfo": {
-          "$ref": "#/definitions/v1ActivityScheduleActionInfo"
         }
       },
-      "description": "ScheduleListInfo is an abbreviated set of values from Schedule and ScheduleInfo\nthat's returned in ListSchedules. Activity schedules populate configuration,\naction summary, pause state, and notes; recent_actions and future_action_times\nare not populated. Workflow schedules retain their existing List behavior."
+      "description": "ScheduleListInfo is an abbreviated set of values from Schedule and ScheduleInfo\nthat's returned in ListSchedules. Activity schedules populate configuration,\npause state, and notes; recent_actions and future_action_times\nare not populated. Workflow schedules retain their existing List behavior."
     },
     "v1ScheduleOverlapPolicy": {
       "type": "string",
@@ -23097,15 +23068,6 @@
           "description": "Expiration time of the rule. After this time, the rule will be deleted.\nCan be empty if the rule should never expire."
         }
       }
-    },
-    "v1WorkflowScheduleActionInfo": {
-      "type": "object",
-      "properties": {
-        "workflowType": {
-          "$ref": "#/definitions/v1WorkflowType"
-        }
-      },
-      "description": "Configuration summary of a Workflow action in Schedule List views."
     },
     "v1WorkflowTaskCompletedEventAttributes": {
       "type": "object",

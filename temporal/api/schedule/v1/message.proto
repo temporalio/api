@@ -247,16 +247,6 @@ message ScheduleAction {
     }
 }
 
-// Identifies an execution started by a Schedule within its namespace.
-message ScheduleActionExecution {
-    oneof execution {
-        // A Workflow execution started by the Schedule.
-        temporal.api.common.v1.WorkflowExecution workflow_execution = 1;
-        // A standalone Activity execution started by the Schedule.
-        temporal.api.common.v1.ActivityExecution activity_execution = 2;
-    }
-}
-
 message ScheduleActionResult {
     // Time that the action was taken (according to the schedule, including jitter).
     google.protobuf.Timestamp schedule_time = 1;
@@ -264,21 +254,17 @@ message ScheduleActionResult {
     // Time that the action was taken (real time).
     google.protobuf.Timestamp actual_time = 2;
 
-    // Deprecated. Use execution.workflow_execution. Still populated for Workflow actions.
-    temporal.api.common.v1.WorkflowExecution start_workflow_result = 11 [deprecated = true];
+    // Workflow execution started by this action, for Workflow actions.
+    temporal.api.common.v1.WorkflowExecution start_workflow_result = 11;
 
-    // Deprecated. Use workflow_status.
-    // Still populated for Workflow actions.
-    temporal.api.enums.v1.WorkflowExecutionStatus start_workflow_status = 12 [deprecated = true];
+    // Last known Workflow execution status, for Workflow actions.
+    temporal.api.enums.v1.WorkflowExecutionStatus start_workflow_status = 12;
 
-    // Execution started by this action. Populated for Workflow and Activity actions.
-    ScheduleActionExecution execution = 13;
+    // Standalone Activity execution started by this action. Populated in DescribeSchedule.
+    temporal.api.common.v1.ActivityExecution activity_execution = 13;
 
-    // Last known execution status. Populated in DescribeSchedule recent actions.
-    oneof execution_status {
-        temporal.api.enums.v1.WorkflowExecutionStatus workflow_status = 14;
-        temporal.api.enums.v1.ActivityExecutionStatus activity_status = 15;
-    }
+    // Last known Activity execution status. Populated in DescribeSchedule recent actions.
+    temporal.api.enums.v1.ActivityExecutionStatus activity_status = 15;
 }
 
 message ScheduleState {
@@ -366,8 +352,7 @@ message ScheduleInfo {
     // Note that the run_ids in here are the original execution run ids as
     // started by the schedule. If the workflows retried, did continue-as-new,
     // or were reset, they might still be running but with a different run_id.
-    // Deprecated. Use running_executions. Still populated for Workflow actions.
-    repeated temporal.api.common.v1.WorkflowExecution running_workflows = 9 [deprecated = true];
+    repeated temporal.api.common.v1.WorkflowExecution running_workflows = 9;
 
     // Most recent ten actions, including manual triggers.
     repeated ScheduleActionResult recent_actions = 4;
@@ -390,9 +375,9 @@ message ScheduleInfo {
     // If the schedule has never enabled time skipping, this will be unset.
     temporal.api.common.v1.TimeSkippingInfo time_skipping_info = 13;
 
-    // Currently running executions started by this Schedule.
+    // Currently running standalone Activities started by this Schedule.
     // Run IDs identify the originally started executions.
-    repeated ScheduleActionExecution running_executions = 14;
+    repeated temporal.api.common.v1.ActivityExecution running_activities = 14;
 }
 
 message Schedule {
@@ -404,15 +389,15 @@ message Schedule {
 
 // ScheduleListInfo is an abbreviated set of values from Schedule and ScheduleInfo
 // that's returned in ListSchedules. Activity schedules populate configuration,
-// action summary, pause state, and notes; recent_actions and future_action_times
+// pause state, and notes; recent_actions and future_action_times
 // are not populated. Workflow schedules retain their existing List behavior.
 message ScheduleListInfo {
     // From spec:
     // Some fields are dropped from this copy of spec: timezone_data
     ScheduleSpec spec = 1;
 
-    // Deprecated. Use workflow_info.workflow_type. Still populated for Workflow actions.
-    temporal.api.common.v1.WorkflowType workflow_type = 2 [deprecated = true];
+    // Workflow type for Workflow actions.
+    temporal.api.common.v1.WorkflowType workflow_type = 2;
 
     // From state:
     string notes = 3;
@@ -425,22 +410,6 @@ message ScheduleListInfo {
     // Size of the schedule's internal state (including payloads) in bytes.
     // Deprecated. This List field was never implemented.
     int64 state_size_bytes = 7 [deprecated = true];
-
-    // Typed action summary. Workflow actions also populate workflow_type above.
-    oneof action_info {
-        WorkflowScheduleActionInfo workflow_info = 8;
-        ActivityScheduleActionInfo activity_info = 9;
-    }
-}
-
-// Configuration summary of a Workflow action in Schedule List views.
-message WorkflowScheduleActionInfo {
-    temporal.api.common.v1.WorkflowType workflow_type = 1;
-}
-
-// Configuration summary of an Activity action in Schedule List views.
-message ActivityScheduleActionInfo {
-    temporal.api.common.v1.ActivityType activity_type = 1;
 }
 
 // ScheduleListEntry is returned by ListSchedules.

@@ -194,7 +194,7 @@ nex-gen-install:
 	printf $(COLOR) "Install nexgen if missing..."
 	command -v $(NEX_GEN) >/dev/null || cargo install nexgen \
 		--git https://github.com/temporalio/nexgen.git \
-		--rev 4197099ca49ed88939296ac08fc167aea28c21ee --locked --features advanced
+		--rev 9a19c504f549e93970439aad20a1aeb95147edbf --locked --features advanced
 
 ##### Clean #####
 clean:

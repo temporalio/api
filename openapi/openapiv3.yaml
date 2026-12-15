@@ -11305,6 +11305,21 @@ components:
             - RETRY_STATE_CANCEL_REQUESTED
           type: string
           format: enum
+    ClientVersionInfo:
+      type: object
+      properties:
+        clientName:
+          type: string
+          description: |-
+            Name of the client, as sent in its client-name header.
+             Known values are "temporal-ui" and "temporal-cli".
+        versionInfo:
+          allOf:
+            - $ref: '#/components/schemas/VersionInfo'
+          description: |-
+            Current and recommended releases of the client, with alerts and upgrade instructions.
+             version_info.current.version is the client version that the cluster saw.
+      description: ClientVersionInfo contains version information for one client of a cluster, such as the UI or the CLI.
     ClusterReplicationConfig:
       type: object
       properties:
@@ -12842,6 +12857,15 @@ components:
           type: string
         failoverVersionIncrement:
           type: string
+        clientVersionInfos:
+          type: array
+          items:
+            $ref: '#/components/schemas/ClientVersionInfo'
+          description: |-
+            Version information for the clients that called this cluster recently, such as the UI and the CLI.
+             A client name can appear more than once: there is one entry for each version of that client
+             that the cluster saw. A client finds its own entry by matching client_name and
+             version_info.current.version. Empty when the server does not report client versions.
       description: GetClusterInfoResponse contains information about Temporal cluster.
     GetCurrentDeploymentResponse:
       type: object
@@ -15777,6 +15801,14 @@ components:
           format: date-time
         notes:
           type: string
+        components:
+          type: object
+          additionalProperties:
+            type: string
+          description: |-
+            Versions of the products bundled in this release, keyed by product name.
+             Set for releases of temporal-cli, which embeds a server and a UI, for example
+             {"temporal-server": "1.31.2", "temporal-ui": "2.50.1"}. Empty for other products.
       description: ReleaseInfo contains information about specific version of temporal.
     Request:
       type: object

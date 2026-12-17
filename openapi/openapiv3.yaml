@@ -1544,6 +1544,120 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Status'
+  /api/v1/namespaces/{namespace}/nexus-invocations/services/{service}/operations/{operation}:
+    post:
+      tags:
+        - WorkflowService
+      description: |-
+        InvokeNexusOperation invokes a Nexus operation on an endpoint, communicating directly with the endpoint using the
+         caller's namespace credentials. Unlike StartNexusOperationExecution, no durable caller-side operation is created.
+         The response follows the Nexus RPC spec semantics: synchronous completion, asynchronous start, or operation
+         failure. Handler errors (e.g. NOT_FOUND, BAD_REQUEST) are returned as gRPC errors whose status code is derived
+         from the handler error type, with a `NexusHandlerFailure` error detail carrying the handler error. Handler errors
+         also carry these trailers:
+           - `temporal-nexus-retryable`: "true" or "false", whether the request may be retried according to the handler
+             error's retry behavior, which the status code doesn't reflect.
+           - `temporal-nexus-failure-source`: "worker" if the handler error originated outside the server, e.g. in a Nexus
+             worker's handler. Absent for errors that originated in the server.
+         Operation failures are part of the response, not errors.
+
+         A request carrying an ephemeral callback may be held open as a long poll until the operation completes or the
+         long-poll deadline is reached. A request with `sync_only` set either completes synchronously or fails.
+
+         Currently only supported for the system Nexus endpoint. The HTTP route targets the system Nexus endpoint, leaving
+         `endpoint` empty.
+      operationId: InvokeNexusOperation
+      parameters:
+        - name: namespace
+          in: path
+          description: |-
+            The namespace the operation runs in. Only applicable to the system Nexus endpoint, must be empty for other
+             endpoints, whose target namespace is resolved from the endpoint registry.
+          required: true
+          schema:
+            type: string
+        - name: service
+          in: path
+          description: Nexus service name.
+          required: true
+          schema:
+            type: string
+        - name: operation
+          in: path
+          description: Nexus operation name.
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvokeNexusOperationRequest'
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvokeNexusOperationResponse'
+        default:
+          description: Default error response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Status'
+  /api/v1/namespaces/{namespace}/nexus-invocations/services/{service}/operations/{operation}/cancel:
+    post:
+      tags:
+        - WorkflowService
+      description: |-
+        CancelNexusOperation requests cancellation of an asynchronous Nexus operation previously started via
+         InvokeNexusOperation.
+         Cancellation is cooperative: this forwards a cancel request to the handler, but the operation will only
+         transition to canceled if the handler processes it. Handler errors are returned the same way as in
+         InvokeNexusOperation. The HTTP route targets the system Nexus endpoint, leaving `endpoint` empty.
+      operationId: CancelNexusOperation
+      parameters:
+        - name: namespace
+          in: path
+          description: |-
+            The namespace the operation runs in. Only applicable to the system Nexus endpoint, must be empty for other
+             endpoints, whose target namespace is resolved from the endpoint registry.
+          required: true
+          schema:
+            type: string
+        - name: service
+          in: path
+          description: Nexus service name.
+          required: true
+          schema:
+            type: string
+        - name: operation
+          in: path
+          description: Nexus operation name.
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CancelNexusOperationRequest'
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CancelNexusOperationResponse'
+        default:
+          description: Default error response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Status'
   /api/v1/namespaces/{namespace}/nexus-operation-count:
     get:
       tags:
@@ -4848,234 +4962,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Status'
-  /api/v1/nexus/invoke/endpoints/{endpoint}/services/{service}/operations/{operation}:
-    post:
-      tags:
-        - WorkflowService
-      description: |-
-        InvokeNexusOperation invokes a Nexus operation on an endpoint, communicating directly with the endpoint using the
-         caller's namespace credentials. Unlike StartNexusOperationExecution, no durable caller-side operation is created.
-         The response follows the Nexus RPC spec semantics: synchronous completion, asynchronous start, or operation
-         failure. Handler errors (e.g. NOT_FOUND, BAD_REQUEST) are returned as gRPC errors whose status code is derived
-         from the handler error type, with a `NexusHandlerFailure` error detail carrying the handler error. Handler errors
-         also carry these trailers:
-           - `temporal-nexus-retryable`: "true" or "false", whether the request may be retried according to the handler
-             error's retry behavior, which the status code doesn't reflect.
-           - `temporal-nexus-failure-source`: "worker" if the handler error originated outside the server, e.g. in a Nexus
-             worker's handler. Absent for errors that originated in the server.
-         Operation failures are part of the response, not errors.
-
-         A request carrying an ephemeral callback may be held open as a long poll until the operation completes or the
-         long-poll deadline is reached. A request with `sync_only` set either completes synchronously or fails.
-
-         Currently only supported for the system Nexus endpoint. The namespace-scoped HTTP route targets the system Nexus
-         endpoint, leaving `endpoint` empty.
-      operationId: InvokeNexusOperation
-      parameters:
-        - name: endpoint
-          in: path
-          description: |-
-            Endpoint name, resolved via the Temporal service's endpoint registry. Defaults to the system Nexus endpoint
-             (`__temporal_system`) if empty.
-          required: true
-          schema:
-            type: string
-        - name: service
-          in: path
-          description: Nexus service name.
-          required: true
-          schema:
-            type: string
-        - name: operation
-          in: path
-          description: Nexus operation name.
-          required: true
-          schema:
-            type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/InvokeNexusOperationRequest'
-        required: true
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/InvokeNexusOperationResponse'
-        default:
-          description: Default error response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Status'
-  /api/v1/nexus/invoke/endpoints/{endpoint}/services/{service}/operations/{operation}/cancel:
-    post:
-      tags:
-        - WorkflowService
-      description: |-
-        CancelNexusOperation requests cancellation of an asynchronous Nexus operation previously started via
-         InvokeNexusOperation.
-         Cancellation is cooperative: this forwards a cancel request to the handler, but the operation will only
-         transition to canceled if the handler processes it. Handler errors are returned the same way as in
-         InvokeNexusOperation. The namespace-scoped HTTP route targets the system Nexus endpoint, leaving `endpoint` empty.
-      operationId: CancelNexusOperation
-      parameters:
-        - name: endpoint
-          in: path
-          description: |-
-            Endpoint name, resolved via the Temporal service's endpoint registry. Defaults to the system Nexus endpoint
-             (`__temporal_system`) if empty.
-          required: true
-          schema:
-            type: string
-        - name: service
-          in: path
-          description: Nexus service name.
-          required: true
-          schema:
-            type: string
-        - name: operation
-          in: path
-          description: Nexus operation name.
-          required: true
-          schema:
-            type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CancelNexusOperationRequest'
-        required: true
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CancelNexusOperationResponse'
-        default:
-          description: Default error response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Status'
-  /api/v1/nexus/invoke/namespaces/{namespace}/services/{service}/operations/{operation}:
-    post:
-      tags:
-        - WorkflowService
-      description: |-
-        InvokeNexusOperation invokes a Nexus operation on an endpoint, communicating directly with the endpoint using the
-         caller's namespace credentials. Unlike StartNexusOperationExecution, no durable caller-side operation is created.
-         The response follows the Nexus RPC spec semantics: synchronous completion, asynchronous start, or operation
-         failure. Handler errors (e.g. NOT_FOUND, BAD_REQUEST) are returned as gRPC errors whose status code is derived
-         from the handler error type, with a `NexusHandlerFailure` error detail carrying the handler error. Handler errors
-         also carry these trailers:
-           - `temporal-nexus-retryable`: "true" or "false", whether the request may be retried according to the handler
-             error's retry behavior, which the status code doesn't reflect.
-           - `temporal-nexus-failure-source`: "worker" if the handler error originated outside the server, e.g. in a Nexus
-             worker's handler. Absent for errors that originated in the server.
-         Operation failures are part of the response, not errors.
-
-         A request carrying an ephemeral callback may be held open as a long poll until the operation completes or the
-         long-poll deadline is reached. A request with `sync_only` set either completes synchronously or fails.
-
-         Currently only supported for the system Nexus endpoint. The namespace-scoped HTTP route targets the system Nexus
-         endpoint, leaving `endpoint` empty.
-      operationId: InvokeNexusOperation
-      parameters:
-        - name: namespace
-          in: path
-          description: |-
-            The namespace the operation runs in. Only applicable to the system Nexus endpoint, must be empty for other
-             endpoints, whose target namespace is resolved from the endpoint registry.
-          required: true
-          schema:
-            type: string
-        - name: service
-          in: path
-          description: Nexus service name.
-          required: true
-          schema:
-            type: string
-        - name: operation
-          in: path
-          description: Nexus operation name.
-          required: true
-          schema:
-            type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/InvokeNexusOperationRequest'
-        required: true
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/InvokeNexusOperationResponse'
-        default:
-          description: Default error response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Status'
-  /api/v1/nexus/invoke/namespaces/{namespace}/services/{service}/operations/{operation}/cancel:
-    post:
-      tags:
-        - WorkflowService
-      description: |-
-        CancelNexusOperation requests cancellation of an asynchronous Nexus operation previously started via
-         InvokeNexusOperation.
-         Cancellation is cooperative: this forwards a cancel request to the handler, but the operation will only
-         transition to canceled if the handler processes it. Handler errors are returned the same way as in
-         InvokeNexusOperation. The namespace-scoped HTTP route targets the system Nexus endpoint, leaving `endpoint` empty.
-      operationId: CancelNexusOperation
-      parameters:
-        - name: namespace
-          in: path
-          description: |-
-            The namespace the operation runs in. Only applicable to the system Nexus endpoint, must be empty for other
-             endpoints, whose target namespace is resolved from the endpoint registry.
-          required: true
-          schema:
-            type: string
-        - name: service
-          in: path
-          description: Nexus service name.
-          required: true
-          schema:
-            type: string
-        - name: operation
-          in: path
-          description: Nexus operation name.
-          required: true
-          schema:
-            type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CancelNexusOperationRequest'
-        required: true
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CancelNexusOperationResponse'
-        default:
-          description: Default error response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Status'
   /api/v1/system-info:
     get:
       tags:
@@ -6851,6 +6737,120 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/GetDeploymentReachabilityResponse'
+        default:
+          description: Default error response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Status'
+  /namespaces/{namespace}/nexus-invocations/services/{service}/operations/{operation}:
+    post:
+      tags:
+        - WorkflowService
+      description: |-
+        InvokeNexusOperation invokes a Nexus operation on an endpoint, communicating directly with the endpoint using the
+         caller's namespace credentials. Unlike StartNexusOperationExecution, no durable caller-side operation is created.
+         The response follows the Nexus RPC spec semantics: synchronous completion, asynchronous start, or operation
+         failure. Handler errors (e.g. NOT_FOUND, BAD_REQUEST) are returned as gRPC errors whose status code is derived
+         from the handler error type, with a `NexusHandlerFailure` error detail carrying the handler error. Handler errors
+         also carry these trailers:
+           - `temporal-nexus-retryable`: "true" or "false", whether the request may be retried according to the handler
+             error's retry behavior, which the status code doesn't reflect.
+           - `temporal-nexus-failure-source`: "worker" if the handler error originated outside the server, e.g. in a Nexus
+             worker's handler. Absent for errors that originated in the server.
+         Operation failures are part of the response, not errors.
+
+         A request carrying an ephemeral callback may be held open as a long poll until the operation completes or the
+         long-poll deadline is reached. A request with `sync_only` set either completes synchronously or fails.
+
+         Currently only supported for the system Nexus endpoint. The HTTP route targets the system Nexus endpoint, leaving
+         `endpoint` empty.
+      operationId: InvokeNexusOperation
+      parameters:
+        - name: namespace
+          in: path
+          description: |-
+            The namespace the operation runs in. Only applicable to the system Nexus endpoint, must be empty for other
+             endpoints, whose target namespace is resolved from the endpoint registry.
+          required: true
+          schema:
+            type: string
+        - name: service
+          in: path
+          description: Nexus service name.
+          required: true
+          schema:
+            type: string
+        - name: operation
+          in: path
+          description: Nexus operation name.
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvokeNexusOperationRequest'
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvokeNexusOperationResponse'
+        default:
+          description: Default error response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Status'
+  /namespaces/{namespace}/nexus-invocations/services/{service}/operations/{operation}/cancel:
+    post:
+      tags:
+        - WorkflowService
+      description: |-
+        CancelNexusOperation requests cancellation of an asynchronous Nexus operation previously started via
+         InvokeNexusOperation.
+         Cancellation is cooperative: this forwards a cancel request to the handler, but the operation will only
+         transition to canceled if the handler processes it. Handler errors are returned the same way as in
+         InvokeNexusOperation. The HTTP route targets the system Nexus endpoint, leaving `endpoint` empty.
+      operationId: CancelNexusOperation
+      parameters:
+        - name: namespace
+          in: path
+          description: |-
+            The namespace the operation runs in. Only applicable to the system Nexus endpoint, must be empty for other
+             endpoints, whose target namespace is resolved from the endpoint registry.
+          required: true
+          schema:
+            type: string
+        - name: service
+          in: path
+          description: Nexus service name.
+          required: true
+          schema:
+            type: string
+        - name: operation
+          in: path
+          description: Nexus operation name.
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CancelNexusOperationRequest'
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CancelNexusOperationResponse'
         default:
           description: Default error response
           content:
@@ -9931,234 +9931,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/UpdateWorkflowExecutionResponse'
-        default:
-          description: Default error response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Status'
-  /nexus/invoke/endpoints/{endpoint}/services/{service}/operations/{operation}:
-    post:
-      tags:
-        - WorkflowService
-      description: |-
-        InvokeNexusOperation invokes a Nexus operation on an endpoint, communicating directly with the endpoint using the
-         caller's namespace credentials. Unlike StartNexusOperationExecution, no durable caller-side operation is created.
-         The response follows the Nexus RPC spec semantics: synchronous completion, asynchronous start, or operation
-         failure. Handler errors (e.g. NOT_FOUND, BAD_REQUEST) are returned as gRPC errors whose status code is derived
-         from the handler error type, with a `NexusHandlerFailure` error detail carrying the handler error. Handler errors
-         also carry these trailers:
-           - `temporal-nexus-retryable`: "true" or "false", whether the request may be retried according to the handler
-             error's retry behavior, which the status code doesn't reflect.
-           - `temporal-nexus-failure-source`: "worker" if the handler error originated outside the server, e.g. in a Nexus
-             worker's handler. Absent for errors that originated in the server.
-         Operation failures are part of the response, not errors.
-
-         A request carrying an ephemeral callback may be held open as a long poll until the operation completes or the
-         long-poll deadline is reached. A request with `sync_only` set either completes synchronously or fails.
-
-         Currently only supported for the system Nexus endpoint. The namespace-scoped HTTP route targets the system Nexus
-         endpoint, leaving `endpoint` empty.
-      operationId: InvokeNexusOperation
-      parameters:
-        - name: endpoint
-          in: path
-          description: |-
-            Endpoint name, resolved via the Temporal service's endpoint registry. Defaults to the system Nexus endpoint
-             (`__temporal_system`) if empty.
-          required: true
-          schema:
-            type: string
-        - name: service
-          in: path
-          description: Nexus service name.
-          required: true
-          schema:
-            type: string
-        - name: operation
-          in: path
-          description: Nexus operation name.
-          required: true
-          schema:
-            type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/InvokeNexusOperationRequest'
-        required: true
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/InvokeNexusOperationResponse'
-        default:
-          description: Default error response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Status'
-  /nexus/invoke/endpoints/{endpoint}/services/{service}/operations/{operation}/cancel:
-    post:
-      tags:
-        - WorkflowService
-      description: |-
-        CancelNexusOperation requests cancellation of an asynchronous Nexus operation previously started via
-         InvokeNexusOperation.
-         Cancellation is cooperative: this forwards a cancel request to the handler, but the operation will only
-         transition to canceled if the handler processes it. Handler errors are returned the same way as in
-         InvokeNexusOperation. The namespace-scoped HTTP route targets the system Nexus endpoint, leaving `endpoint` empty.
-      operationId: CancelNexusOperation
-      parameters:
-        - name: endpoint
-          in: path
-          description: |-
-            Endpoint name, resolved via the Temporal service's endpoint registry. Defaults to the system Nexus endpoint
-             (`__temporal_system`) if empty.
-          required: true
-          schema:
-            type: string
-        - name: service
-          in: path
-          description: Nexus service name.
-          required: true
-          schema:
-            type: string
-        - name: operation
-          in: path
-          description: Nexus operation name.
-          required: true
-          schema:
-            type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CancelNexusOperationRequest'
-        required: true
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CancelNexusOperationResponse'
-        default:
-          description: Default error response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Status'
-  /nexus/invoke/namespaces/{namespace}/services/{service}/operations/{operation}:
-    post:
-      tags:
-        - WorkflowService
-      description: |-
-        InvokeNexusOperation invokes a Nexus operation on an endpoint, communicating directly with the endpoint using the
-         caller's namespace credentials. Unlike StartNexusOperationExecution, no durable caller-side operation is created.
-         The response follows the Nexus RPC spec semantics: synchronous completion, asynchronous start, or operation
-         failure. Handler errors (e.g. NOT_FOUND, BAD_REQUEST) are returned as gRPC errors whose status code is derived
-         from the handler error type, with a `NexusHandlerFailure` error detail carrying the handler error. Handler errors
-         also carry these trailers:
-           - `temporal-nexus-retryable`: "true" or "false", whether the request may be retried according to the handler
-             error's retry behavior, which the status code doesn't reflect.
-           - `temporal-nexus-failure-source`: "worker" if the handler error originated outside the server, e.g. in a Nexus
-             worker's handler. Absent for errors that originated in the server.
-         Operation failures are part of the response, not errors.
-
-         A request carrying an ephemeral callback may be held open as a long poll until the operation completes or the
-         long-poll deadline is reached. A request with `sync_only` set either completes synchronously or fails.
-
-         Currently only supported for the system Nexus endpoint. The namespace-scoped HTTP route targets the system Nexus
-         endpoint, leaving `endpoint` empty.
-      operationId: InvokeNexusOperation
-      parameters:
-        - name: namespace
-          in: path
-          description: |-
-            The namespace the operation runs in. Only applicable to the system Nexus endpoint, must be empty for other
-             endpoints, whose target namespace is resolved from the endpoint registry.
-          required: true
-          schema:
-            type: string
-        - name: service
-          in: path
-          description: Nexus service name.
-          required: true
-          schema:
-            type: string
-        - name: operation
-          in: path
-          description: Nexus operation name.
-          required: true
-          schema:
-            type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/InvokeNexusOperationRequest'
-        required: true
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/InvokeNexusOperationResponse'
-        default:
-          description: Default error response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Status'
-  /nexus/invoke/namespaces/{namespace}/services/{service}/operations/{operation}/cancel:
-    post:
-      tags:
-        - WorkflowService
-      description: |-
-        CancelNexusOperation requests cancellation of an asynchronous Nexus operation previously started via
-         InvokeNexusOperation.
-         Cancellation is cooperative: this forwards a cancel request to the handler, but the operation will only
-         transition to canceled if the handler processes it. Handler errors are returned the same way as in
-         InvokeNexusOperation. The namespace-scoped HTTP route targets the system Nexus endpoint, leaving `endpoint` empty.
-      operationId: CancelNexusOperation
-      parameters:
-        - name: namespace
-          in: path
-          description: |-
-            The namespace the operation runs in. Only applicable to the system Nexus endpoint, must be empty for other
-             endpoints, whose target namespace is resolved from the endpoint registry.
-          required: true
-          schema:
-            type: string
-        - name: service
-          in: path
-          description: Nexus service name.
-          required: true
-          schema:
-            type: string
-        - name: operation
-          in: path
-          description: Nexus operation name.
-          required: true
-          schema:
-            type: string
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CancelNexusOperationRequest'
-        required: true
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/CancelNexusOperationResponse'
         default:
           description: Default error response
           content:
@@ -13815,6 +13587,11 @@ components:
     InvokeNexusOperationResponse:
       type: object
       properties:
+        links:
+          type: array
+          items:
+            $ref: '#/components/schemas/Link'
+          description: Links associated with the operation, as returned by the handler.
         syncSuccess:
           $ref: '#/components/schemas/InvokeNexusOperationResponse_Sync'
         asyncSuccess:
@@ -13826,33 +13603,27 @@ components:
              completed. Re-issue the request with the same request ID to continue waiting, echoing `operation_token` in
              the ephemeral callback.
         failure:
-          allOf:
-            - $ref: '#/components/schemas/Failure'
-          description: |-
-            The operation completed unsuccessfully (failed or canceled).
-             Failure object must contain an ApplicationFailureInfo or CanceledFailureInfo object.
+          $ref: '#/components/schemas/InvokeNexusOperationResponse_OperationFailure'
     InvokeNexusOperationResponse_Async:
       type: object
       properties:
         operationToken:
           type: string
           description: Token that can be used to reference the operation, e.g. in CancelNexusOperation.
-        links:
-          type: array
-          items:
-            $ref: '#/components/schemas/Link'
-          description: Links associated with the operation, as returned by the handler.
       description: The operation was started and will complete asynchronously.
+    InvokeNexusOperationResponse_OperationFailure:
+      type: object
+      properties:
+        failure:
+          allOf:
+            - $ref: '#/components/schemas/Failure'
+          description: Must contain an ApplicationFailureInfo or CanceledFailureInfo object.
+      description: The operation completed unsuccessfully (failed or canceled).
     InvokeNexusOperationResponse_Sync:
       type: object
       properties:
         payload:
           $ref: '#/components/schemas/Payload'
-        links:
-          type: array
-          items:
-            $ref: '#/components/schemas/Link'
-          description: Links associated with the operation, as returned by the handler.
       description: The operation completed successfully.
     Link:
       type: object

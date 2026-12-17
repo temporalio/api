@@ -3837,28 +3837,31 @@ message InvokeNexusOperationResponse {
     // The operation completed successfully.
     message Sync {
         temporal.api.common.v1.Payload payload = 1;
-        // Links associated with the operation, as returned by the handler.
-        repeated temporal.api.common.v1.Link links = 2;
     }
 
     // The operation was started and will complete asynchronously.
     message Async {
         // Token that can be used to reference the operation, e.g. in CancelNexusOperation.
         string operation_token = 1;
-        // Links associated with the operation, as returned by the handler.
-        repeated temporal.api.common.v1.Link links = 2;
     }
 
+    // The operation completed unsuccessfully (failed or canceled).
+    message OperationFailure {
+        // Must contain an ApplicationFailureInfo or CanceledFailureInfo object.
+        temporal.api.failure.v1.Failure failure = 1;
+    }
+
+    // Links associated with the operation, as returned by the handler.
+    repeated temporal.api.common.v1.Link links = 1;
+
     oneof variant {
-        Sync sync_success = 1;
+        Sync sync_success = 2;
         // The operation is still running.
         // If the request carried an ephemeral callback, the long-poll deadline was reached before the operation
         // completed. Re-issue the request with the same request ID to continue waiting, echoing `operation_token` in
         // the ephemeral callback.
-        Async async_success = 2;
-        // The operation completed unsuccessfully (failed or canceled).
-        // Failure object must contain an ApplicationFailureInfo or CanceledFailureInfo object.
-        temporal.api.failure.v1.Failure failure = 3;
+        Async async_success = 3;
+        OperationFailure failure = 4;
     }
 }
 

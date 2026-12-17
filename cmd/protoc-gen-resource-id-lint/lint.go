@@ -17,12 +17,12 @@ import (
 
 const (
 	annotationsFile  = "temporal/api/protometa/v1/annotations.proto"
-	resourceIDHeader = "temporal-resource-id"
+	resourceIDHeader = "temporal-resource-id-bin"
 )
 
 const howToFix = `Add to the RPC:
     option (temporal.api.protometa.v1.request_header) = {
-        header: "temporal-resource-id"
+        header: "temporal-resource-id-bin"
         value: "<type>:{<field path in the request>}"
     };
 If the RPC has no single resource to route by, add it to
@@ -51,9 +51,9 @@ func lint(gen *protogen.Plugin) error {
 				_, exempt := exemptions[key]
 				switch {
 				case !annotated && !exempt:
-					problems = append(problems, key+": missing temporal-resource-id request_header annotation")
+					problems = append(problems, key+": missing temporal-resource-id-bin request_header annotation")
 				case annotated && exempt:
-					problems = append(problems, key+": has a temporal-resource-id annotation, so remove it from exemptions")
+					problems = append(problems, key+": has a temporal-resource-id-bin annotation, so remove it from exemptions")
 				}
 			}
 		}
@@ -65,7 +65,7 @@ func lint(gen *protogen.Plugin) error {
 	}
 
 	if len(problems) > 0 {
-		return errors.New("temporal-resource-id annotation check failed:\n  " +
+		return errors.New("temporal-resource-id-bin annotation check failed:\n  " +
 			strings.Join(problems, "\n  ") + "\n\n" + howToFix)
 	}
 	return nil
@@ -90,7 +90,7 @@ func requestHeaderExtension(gen *protogen.Plugin) (protoreflect.ExtensionType, *
 	return xt, resolver, nil
 }
 
-// hasResourceID reports whether a method has a temporal-resource-id request_header annotation.
+// hasResourceID reports whether a method has a temporal-resource-id-bin request_header annotation.
 func hasResourceID(
 	md protoreflect.MethodDescriptor,
 	xt protoreflect.ExtensionType,

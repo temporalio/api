@@ -21,9 +21,9 @@ func TestLint(t *testing.T) {
 		wantProblems []string
 	}{
 		{
-			name: "annotated and exempted RPCs pass",
+			name: "binary resource ID annotation and exempted RPCs pass",
 			methods: []*descriptorpb.MethodDescriptorProto{
-				method("DescribeNexusOperationExecution", requestHeader("temporal-resource-id", "nexus-operation:{operation_id}")),
+				method("DescribeNexusOperationExecution", requestHeader("temporal-resource-id-bin", "nexus-operation:{operation_id}")),
 				method("ListNexusOperationExecutions", nil),
 			},
 			exemptions: []string{"WorkflowService.ListNexusOperationExecutions"},
@@ -31,36 +31,36 @@ func TestLint(t *testing.T) {
 		{
 			name: "RPC without the annotation fails",
 			methods: []*descriptorpb.MethodDescriptorProto{
-				method("DescribeNexusOperationExecution", requestHeader("temporal-resource-id", "nexus-operation:{operation_id}")),
+				method("DescribeNexusOperationExecution", requestHeader("temporal-resource-id-bin", "nexus-operation:{operation_id}")),
 				method("PollNexusOperationExecution", nil),
 			},
 			wantProblems: []string{
-				"WorkflowService.PollNexusOperationExecution: missing temporal-resource-id request_header annotation",
+				"WorkflowService.PollNexusOperationExecution: missing temporal-resource-id-bin request_header annotation",
 			},
 		},
 		{
-			name: "annotation for another header does not count",
+			name: "legacy text resource ID annotation does not count",
 			methods: []*descriptorpb.MethodDescriptorProto{
-				method("StartNexusOperationExecution", requestHeader("temporal-namespace", "{namespace}")),
+				method("StartNexusOperationExecution", requestHeader("temporal-resource-id", "nexus-operation:{operation_id}")),
 			},
 			wantProblems: []string{
-				"WorkflowService.StartNexusOperationExecution: missing temporal-resource-id request_header annotation",
+				"WorkflowService.StartNexusOperationExecution: missing temporal-resource-id-bin request_header annotation",
 			},
 		},
 		{
 			name: "exempted RPC with the annotation fails",
 			methods: []*descriptorpb.MethodDescriptorProto{
-				method("DeleteNexusOperationExecution", requestHeader("temporal-resource-id", "nexus-operation:{operation_id}")),
+				method("DeleteNexusOperationExecution", requestHeader("temporal-resource-id-bin", "nexus-operation:{operation_id}")),
 			},
 			exemptions: []string{"WorkflowService.DeleteNexusOperationExecution"},
 			wantProblems: []string{
-				"WorkflowService.DeleteNexusOperationExecution: has a temporal-resource-id annotation, so remove it from exemptions",
+				"WorkflowService.DeleteNexusOperationExecution: has a temporal-resource-id-bin annotation, so remove it from exemptions",
 			},
 		},
 		{
 			name: "exemption for an RPC that does not exist fails",
 			methods: []*descriptorpb.MethodDescriptorProto{
-				method("DescribeNexusOperationExecution", requestHeader("temporal-resource-id", "nexus-operation:{operation_id}")),
+				method("DescribeNexusOperationExecution", requestHeader("temporal-resource-id-bin", "nexus-operation:{operation_id}")),
 			},
 			exemptions: []string{"WorkflowService.CountNexusOperationExecutions"},
 			wantProblems: []string{

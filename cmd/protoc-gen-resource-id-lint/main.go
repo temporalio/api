@@ -1,5 +1,5 @@
 // protoc-gen-resource-id-lint is a protoc plugin that checks every RPC in the given proto files
-// has a temporal-resource-id request_header annotation (see
+// has a temporal-resource-id-bin request_header annotation (see
 // temporal/api/protometa/v1/annotations.proto), or is listed in exemptions.go.
 // It writes no files and fails the protoc run when a check fails.
 package main

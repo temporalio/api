@@ -110,10 +110,10 @@ api-linter:
 	printf $(COLOR) "Run api-linter..."
 	@api-linter --set-exit-status $(PROTO_IMPORTS) --config $(PROTO_ROOT)/api-linter.yaml --output-format json $(PROTO_FILES) | gojq -r 'map(select(.problems != []) | . as $$file | .problems[] | {rule: .rule_doc_uri, location: "\($$file.file_path):\(.location.start_position.line_number)"}) | group_by(.rule) | .[] | .[0].rule + ":\n" + (map("\t" + .location) | join("\n"))'
 
-# Every RPC needs a temporal-resource-id request_header annotation for routing, or an entry in
+# Every RPC needs a temporal-resource-id-bin request_header annotation for routing, or an entry in
 # cmd/protoc-gen-resource-id-lint/exemptions.go.
 resource-id-lint: resource-id-lint-install
-	printf $(COLOR) "Check temporal-resource-id annotations..."
+	printf $(COLOR) "Check temporal-resource-id-bin annotations..."
 	protoc $(PROTO_IMPORTS) \
 		--resource-id-lint_out=. \
 		$(PROTO_FILES)

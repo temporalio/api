@@ -1,6 +1,6 @@
 package main
 
-// exemptions lists RPCs that intentionally have no temporal-resource-id annotation, keyed by
+// exemptions lists RPCs that intentionally have no temporal-resource-id-bin annotation, keyed by
 // "<Service>.<Method>". Every other RPC must have the annotation. Only exempt an RPC that has no
 // single resource to route by.
 var exemptions = map[string]struct{}{

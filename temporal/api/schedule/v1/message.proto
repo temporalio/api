@@ -17,7 +17,9 @@ option csharp_namespace = "Temporalio.Api.Schedule.V1";
 import "google/protobuf/duration.proto";
 import "google/protobuf/timestamp.proto";
 
+import "temporal/api/activity/v1/message.proto";
 import "temporal/api/common/v1/message.proto";
+import "temporal/api/enums/v1/activity.proto";
 import "temporal/api/enums/v1/schedule.proto";
 import "temporal/api/enums/v1/workflow.proto";
 import "temporal/api/workflow/v1/message.proto";
@@ -205,6 +207,7 @@ message ScheduleSpec {
     bytes timezone_data = 11;
 }
 
+// Shared Schedule policies for Workflow and Activity actions.
 message SchedulePolicies {
     // Policy for overlaps.
     // Note that this can be changed after a schedule has taken some actions,
@@ -219,14 +222,14 @@ message SchedulePolicies {
     // This value defaults to one year, and can't be less than 10 seconds.
     google.protobuf.Duration catchup_window = 2;
 
-    // If true, and a workflow run fails or times out, turn on "paused".
-    // This applies after retry policies: the full chain of retries must fail to
-    // trigger a pause here.
+    // If true, and a started execution fails or times out, turn on "paused".
+    // This applies after retry policies: the execution must reach a terminal
+    // failure or timeout to trigger a pause. Cancellation and termination do not
+    // themselves trigger a pause; pausing does not stop executions already running.
     bool pause_on_failure = 3;
 
-    // If true, and the action would start a workflow, a timestamp will not be
-    // appended to the scheduled workflow id.
-    bool keep_original_workflow_id = 4;
+    // Deprecated. This option was never implemented.
+    bool keep_original_workflow_id = 4 [deprecated = true];
 }
 
 message ScheduleAction {
@@ -237,6 +240,10 @@ message ScheduleAction {
         // The workflow id of the started workflow may not match this exactly,
         // it may have a timestamp appended for uniqueness.
         temporal.api.workflow.v1.NewWorkflowExecutionInfo start_workflow = 1;
+
+        // Start a standalone Activity. The scheduler generates a distinct Activity
+        // ID per invocation and manages retry identity and completion tracking.
+        temporal.api.activity.v1.NewActivityExecutionInfo start_activity = 2;
     }
 }
 
@@ -247,12 +254,17 @@ message ScheduleActionResult {
     // Time that the action was taken (real time).
     google.protobuf.Timestamp actual_time = 2;
 
-    // If action was start_workflow:
+    // Workflow execution started by this action, for Workflow actions.
     temporal.api.common.v1.WorkflowExecution start_workflow_result = 11;
 
-    // If the action was start_workflow, this field will reflect an
-    // eventually-consistent view of the started workflow's status.
+    // Last known Workflow execution status, for Workflow actions.
     temporal.api.enums.v1.WorkflowExecutionStatus start_workflow_status = 12;
+
+    // Standalone Activity execution started by this action. Populated in DescribeSchedule.
+    temporal.api.common.v1.ActivityExecution activity_execution = 13;
+
+    // Last known Activity execution status. Populated in DescribeSchedule recent actions.
+    temporal.api.enums.v1.ActivityExecutionStatus activity_status = 15;
 }
 
 message ScheduleState {
@@ -279,7 +291,7 @@ message TriggerImmediatelyRequest {
     // If set, override overlap policy for this one request.
     temporal.api.enums.v1.ScheduleOverlapPolicy overlap_policy = 1;
     
-    // Timestamp used for the identity of the target workflow.
+    // Timestamp used for the identity of the target execution.
     // If not set the default value is the current time.
     google.protobuf.Timestamp scheduled_time = 2;
 }
@@ -342,7 +354,7 @@ message ScheduleInfo {
     // or were reset, they might still be running but with a different run_id.
     repeated temporal.api.common.v1.WorkflowExecution running_workflows = 9;
 
-    // Most recent ten actual action times (including manual triggers).
+    // Most recent ten actions, including manual triggers.
     repeated ScheduleActionResult recent_actions = 4;
 
     // Next ten scheduled action times.
@@ -362,6 +374,10 @@ message ScheduleInfo {
     // Information about time skipping for this schedule.
     // If the schedule has never enabled time skipping, this will be unset.
     temporal.api.common.v1.TimeSkippingInfo time_skipping_info = 13;
+
+    // Currently running standalone Activities started by this Schedule.
+    // Run IDs identify the originally started executions.
+    repeated temporal.api.common.v1.ActivityExecution running_activities = 14;
 }
 
 message Schedule {
@@ -372,15 +388,15 @@ message Schedule {
 }
 
 // ScheduleListInfo is an abbreviated set of values from Schedule and ScheduleInfo
-// that's returned in ListSchedules.
+// that's returned in ListSchedules. Activity schedules populate configuration,
+// pause state, and notes; recent_actions and future_action_times
+// are not populated. Workflow schedules retain their existing List behavior.
 message ScheduleListInfo {
     // From spec:
     // Some fields are dropped from this copy of spec: timezone_data
     ScheduleSpec spec = 1;
 
-    // From action:
-    // Action is a oneof field, but we need to encode this in JSON and oneof fields don't work
-    // well with JSON. If action is start_workflow, this is set:
+    // Workflow type for Workflow actions.
     temporal.api.common.v1.WorkflowType workflow_type = 2;
 
     // From state:
@@ -392,7 +408,8 @@ message ScheduleListInfo {
     repeated google.protobuf.Timestamp future_action_times = 6;
 
     // Size of the schedule's internal state (including payloads) in bytes.
-    int64 state_size_bytes = 7;
+    // Deprecated. This List field was never implemented.
+    int64 state_size_bytes = 7 [deprecated = true];
 }
 
 // ScheduleListEntry is returned by ListSchedules.

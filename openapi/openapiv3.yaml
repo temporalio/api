@@ -1053,6 +1053,46 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Status'
+  /api/v1/namespaces/{namespace}/activity-handoff:
+    post:
+      tags:
+        - WorkflowService
+      description: |-
+        RespondActivityTaskHandoff durably records that the current activity delivery is awaiting
+         external completion. Call after the external system durably accepts the submitted work.
+
+         A successful response leaves the task token valid for heartbeats and completion. Repeating
+         this call with the same valid token succeeds without changing the handoff time or deadlines.
+         Fails with `NotFound` if the token is no longer valid. Does not support reporting by ID.
+         A timeout or retry does not stop work already running in the external system; applications
+         must make external submissions idempotent.
+      operationId: RespondActivityTaskHandoff
+      parameters:
+        - name: namespace
+          in: path
+          description: The namespace containing the activity.
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RespondActivityTaskHandoffRequest'
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RespondActivityTaskHandoffResponse'
+        default:
+          description: Default error response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Status'
   /api/v1/namespaces/{namespace}/activity-heartbeat:
     post:
       tags:
@@ -6175,6 +6215,46 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Status'
+  /namespaces/{namespace}/activity-handoff:
+    post:
+      tags:
+        - WorkflowService
+      description: |-
+        RespondActivityTaskHandoff durably records that the current activity delivery is awaiting
+         external completion. Call after the external system durably accepts the submitted work.
+
+         A successful response leaves the task token valid for heartbeats and completion. Repeating
+         this call with the same valid token succeeds without changing the handoff time or deadlines.
+         Fails with `NotFound` if the token is no longer valid. Does not support reporting by ID.
+         A timeout or retry does not stop work already running in the external system; applications
+         must make external submissions idempotent.
+      operationId: RespondActivityTaskHandoff
+      parameters:
+        - name: namespace
+          in: path
+          description: The namespace containing the activity.
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RespondActivityTaskHandoffRequest'
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RespondActivityTaskHandoffResponse'
+        default:
+          description: Default error response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Status'
   /namespaces/{namespace}/activity-heartbeat:
     post:
       tags:
@@ -9837,6 +9917,7 @@ components:
             - PENDING_ACTIVITY_STATE_CANCEL_REQUESTED
             - PENDING_ACTIVITY_STATE_PAUSED
             - PENDING_ACTIVITY_STATE_PAUSE_REQUESTED
+            - PENDING_ACTIVITY_STATE_HANDED_OFF
           type: string
           description: More detailed breakdown of ACTIVITY_EXECUTION_STATUS_RUNNING.
           format: enum
@@ -9873,11 +9954,15 @@ components:
         heartbeatTimeout:
           pattern: ^-?(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,9})?s$
           type: string
-          description: Maximum permitted time between successful worker heartbeats.
+          description: |-
+            Maximum permitted time between successful worker heartbeats.
+             See `ActivityOptions.heartbeat_timeout` for behavior with handoff options.
         retryPolicy:
           allOf:
             - $ref: '#/components/schemas/RetryPolicy'
-          description: The retry policy for the activity. Will never exceed `schedule_to_close_timeout`.
+          description: |-
+            The retry policy for the activity. Will never exceed `schedule_to_close_timeout`.
+             See `ActivityOptions.retry_policy` for behavior with handoff options.
         heartbeatDetails:
           allOf:
             - $ref: '#/components/schemas/Payloads'
@@ -9890,11 +9975,13 @@ components:
           format: date-time
         lastStartedTime:
           type: string
-          description: Time the current attempt started, or the final attempt if the activity has closed; unset while waiting for a retry.
+          description: Time the most recent activity task started. Retained while waiting for a retry.
           format: date-time
         attempt:
           type: integer
-          description: The attempt this activity is currently on. Incremented each time a new attempt is scheduled.
+          description: |-
+            The attempt this activity is currently on. Activity retries increment this count;
+             handoff retries increment `ActivityExecutionInfo.handoff_attempt` instead.
           format: int32
         executionDuration:
           pattern: ^-?(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,9})?s$
@@ -10026,6 +10113,31 @@ components:
           allOf:
             - $ref: '#/components/schemas/ResolvedPrincipal'
           description: Authenticated principal of the worker that most recently interacted with this activity execution.
+        handoffAttempt:
+          type: integer
+          description: |-
+            Handoff attempt within the current activity attempt. Starts at 1 when
+             `ActivityExecutionInfo.handoff_options` are configured at creation or added by update.
+             Increments on handoff retries and resets to 1 on an activity retry or applied reset.
+             Zero when options are absent.
+          format: int32
+        handoffTime:
+          type: string
+          description: |-
+            Most recent durably recorded handoff time. Retained through retry backoff, waiting for the
+             next worker pickup, and terminal closure. Cleared when a reset is applied or the next delivery
+             starts on a worker.
+          format: date-time
+        handedOff:
+          type: boolean
+          description: |-
+            True while the current delivery awaits external completion, independent of
+             `ActivityExecutionInfo.run_state`. Cleared when the delivery ends or is reset;
+             pending pause, cancel, or reset requests do not clear it.
+        handoffOptions:
+          allOf:
+            - $ref: '#/components/schemas/HandoffOptions'
+          description: Server-normalized and defaulted handoff options, if configured.
       description: Information about a standalone activity.
     ActivityExecutionListInfo:
       type: object
@@ -10154,7 +10266,8 @@ components:
           type: string
           description: |-
             Indicates how long the caller is willing to wait for an activity completion. Limits how long
-             retries will be attempted. Either this or `start_to_close_timeout` must be specified.
+             retries will be attempted. Either this timeout or `start_to_close_timeout` must be positive
+             unless both handoff phase timeouts are positive.
 
              (-- api-linter: core::0140::prepositions=disabled
                  aip.dev/not-precedent: "to" is used to indicate interval. --)
@@ -10165,7 +10278,8 @@ components:
             Limits time an activity task can stay in a task queue before a worker picks it up. This
              timeout is always non retryable, as all a retry would achieve is to put it back into the same
              queue. Defaults to `schedule_to_close_timeout` or workflow execution timeout if not
-             specified.
+             specified. With `handoff_options` set, defaults to a positive
+             `schedule_to_close_timeout`, otherwise remains disabled.
 
              (-- api-linter: core::0140::prepositions=disabled
                  aip.dev/not-precedent: "to" is used to indicate interval. --)
@@ -10174,19 +10288,30 @@ components:
           type: string
           description: |-
             Maximum time an activity is allowed to execute after being picked up by a worker. This
-             timeout is always retryable. Either this or `schedule_to_close_timeout` must be
-             specified.
+             timeout is always retryable. Either this timeout or `schedule_to_close_timeout` must be positive
+             unless both handoff phase timeouts are positive.
+             With `handoff_options` set, an unset or zero value disables this timeout. A positive
+             timeout starts at the attempt's first worker pickup and spans both phases, including handoff
+             retries, backoff, and queue waits. If the activity pauses, the next pickup starts a fresh window.
 
              (-- api-linter: core::0140::prepositions=disabled
                  aip.dev/not-precedent: "to" is used to indicate interval. --)
         heartbeatTimeout:
           pattern: ^-?(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,9})?s$
           type: string
-          description: Maximum permitted time between successful worker heartbeats.
+          description: |-
+            Maximum permitted time between successful worker heartbeats.
+             When `ActivityOptions.handoff_options` is present, the activity heartbeat timeout
+             applies after the server accepts handoff. A positive `HandoffOptions.handoff_to_close_timeout`
+             also caps this timeout. Before handoff, use `HandoffOptions.heartbeat_timeout`.
         retryPolicy:
           allOf:
             - $ref: '#/components/schemas/RetryPolicy'
-          description: The retry policy for the activity. Will never exceed `schedule_to_close_timeout`.
+          description: |-
+            The retry policy for the activity. Will never exceed `schedule_to_close_timeout`.
+             When `ActivityOptions.handoff_options` is present, this policy handles post-handoff failures
+             and timeouts, plus start-to-close timeouts in either phase. Other pre-handoff failures use
+             `HandoffOptions.retry_policy`.
         priority:
           allOf:
             - $ref: '#/components/schemas/Priority'
@@ -10200,6 +10325,17 @@ components:
             Time to wait before making the first activity task available for dispatch. This delay is not applied to retry attempts.
              When updated, the time is added to the original `schedule_time`, not to the current time.
              If the resulting time is in the past, the task is made available for dispatch immediately.
+        handoffOptions:
+          allOf:
+            - $ref: '#/components/schemas/HandoffOptions'
+          description: |-
+            Enables two-phase timeouts and retries when set, including when empty. If unset, reporting
+             handoff preserves the activity's existing timeouts, retry behavior, and attempt counting.
+
+             Positive `start_to_close_timeout` and `schedule_to_close_timeout` cap both phase
+             timeouts and both heartbeat timeouts. The server stores and returns the capped
+             values. Raising a limit leaves the stored timeout at its capped value until
+             you update the timeout itself.
     ActivityPropertiesModifiedExternallyEventAttributes:
       type: object
       properties:
@@ -10338,7 +10474,8 @@ components:
           type: string
           description: |-
             Indicates how long the caller is willing to wait for an activity completion. Limits how long
-             retries will be attempted. Either this or `start_to_close_timeout` must be specified.
+             retries will be attempted. Either this or `start_to_close_timeout` must be specified,
+             unless `handoff_options` provides both phase timeouts.
 
              (-- api-linter: core::0140::prepositions=disabled
                  aip.dev/not-precedent: "to" is used to indicate interval. --)
@@ -10349,7 +10486,8 @@ components:
             Limits time an activity task can stay in a task queue before a worker picks it up. This
              timeout is always non retryable, as all a retry would achieve is to put it back into the same
              queue. Defaults to `schedule_to_close_timeout` or workflow execution timeout if not
-             specified.
+             specified. With `handoff_options` set, defaults to a positive
+             `schedule_to_close_timeout`, otherwise remains disabled.
 
              (-- api-linter: core::0140::prepositions=disabled
                  aip.dev/not-precedent: "to" is used to indicate interval. --)
@@ -10359,14 +10497,17 @@ components:
           description: |-
             Maximum time an activity is allowed to execute after being picked up by a worker. This
              timeout is always retryable. Either this or `schedule_to_close_timeout` must be
-             specified.
+             specified, unless `handoff_options` provides both phase timeouts. With handoff
+             options set, see `ActivityOptions.start_to_close_timeout` for timing.
 
              (-- api-linter: core::0140::prepositions=disabled
                  aip.dev/not-precedent: "to" is used to indicate interval. --)
         heartbeatTimeout:
           pattern: ^-?(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,9})?s$
           type: string
-          description: Maximum permitted time between successful worker heartbeats.
+          description: |-
+            Maximum permitted time between successful worker heartbeats. With `handoff_options`
+             set, applies after handoff; before handoff, use `HandoffOptions.heartbeat_timeout`.
         workflowTaskCompletedEventId:
           type: string
           description: The `WORKFLOW_TASK_COMPLETED` event which this command was reported with
@@ -10375,8 +10516,9 @@ components:
             - $ref: '#/components/schemas/RetryPolicy'
           description: |-
             Activities are assigned a default retry policy controlled by the service's dynamic
-             configuration. Retries will happen up to `schedule_to_close_timeout`. To disable retries set
-             retry_policy.maximum_attempts to 1.
+             configuration. Retries will happen up to `schedule_to_close_timeout`. To disable retries under
+             this policy, set retry_policy.maximum_attempts to 1.
+             With `handoff_options` set, see `ActivityOptions.retry_policy` for applicability.
         useWorkflowBuildId:
           type: boolean
           description: |-
@@ -10395,6 +10537,10 @@ components:
           description: |-
             Preserves the scheduling command's session routing options so activity state
              can be reconstructed from history.
+        handoffOptions:
+          allOf:
+            - $ref: '#/components/schemas/HandoffOptions'
+          description: Handoff options recorded when this activity was scheduled, if configured.
     ActivityTaskStartedEventAttributes:
       type: object
       properties:
@@ -13040,6 +13186,52 @@ components:
           description: The type of the serialized message.
       additionalProperties: true
       description: Contains an arbitrary serialized message along with a @type that describes the type of the serialized message.
+    HandoffOptions:
+      type: object
+      properties:
+        startToHandoffTimeout:
+          pattern: ^-?(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,9})?s$
+          type: string
+          description: |-
+            Maximum time from the current worker pickup until the server durably accepts handoff. Unset
+             or zero disables this timeout. On timeout, the server retries according to
+             `HandoffOptions.retry_policy`.
+
+             (-- api-linter: core::0140::prepositions=disabled
+                 aip.dev/not-precedent: "to" identifies the endpoints of the timeout. --)
+        handoffToCloseTimeout:
+          pattern: ^-?(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,9})?s$
+          type: string
+          description: |-
+            Maximum time from the server durably accepting handoff until the current activity attempt
+             closes. Unset or zero disables this timeout. On timeout, the server retries according to
+             `ActivityOptions.retry_policy`.
+
+             (-- api-linter: core::0140::prepositions=disabled
+                 aip.dev/not-precedent: "to" identifies the endpoints of the timeout. --)
+        heartbeatTimeout:
+          pattern: ^-?(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,9})?s$
+          type: string
+          description: |-
+            Maximum time between recorded heartbeats before handoff, initially measured from worker
+             pickup. Unset or zero disables this timeout even if `ActivityOptions.heartbeat_timeout` is set.
+             A positive `start_to_handoff_timeout` also caps this timeout.
+        retryPolicy:
+          allOf:
+            - $ref: '#/components/schemas/RetryPolicy'
+          description: |-
+            Retry policy for failures and heartbeat or start-to-handoff timeouts before accepted handoff.
+             Retries increment `PollActivityTaskQueueResponse.handoff_attempt` without incrementing
+             `PollActivityTaskQueueResponse.attempt`. Exhausting this policy does not fall back to
+             `ActivityOptions.retry_policy`. If omitted, uses the namespace's default activity retry
+             policy, independently of `ActivityOptions.retry_policy`.
+      description: |-
+        With `HandoffOptions` configured, an activity attempt starts in the pre-handoff phase.
+         The attempt enters the external completion phase only if the server durably accepts
+         `RespondActivityTaskHandoff`.
+
+         This message sets the timeouts before handoff and while waiting for external completion.
+         Its heartbeat timeout and retry policy apply only before handoff.
     Header:
       type: object
       properties:
@@ -13897,6 +14089,12 @@ components:
           description: |-
             True if RecordWorkerHeartbeat supports activity binding reports and
              automatic rescheduling of activities when their worker's heartbeat lease expires.
+        workflowActivityHandoff:
+          type: boolean
+          description: True if workers can report workflow activity handoff through `RespondActivityTaskHandoff`.
+        standaloneActivityHandoff:
+          type: boolean
+          description: True if workers can report standalone activity handoff through `RespondActivityTaskHandoff`.
       description: Namespace capability details. Should contain what features are enabled in a namespace.
     NamespaceInfo_Limits:
       type: object
@@ -14707,6 +14905,7 @@ components:
             - PENDING_ACTIVITY_STATE_CANCEL_REQUESTED
             - PENDING_ACTIVITY_STATE_PAUSED
             - PENDING_ACTIVITY_STATE_PAUSE_REQUESTED
+            - PENDING_ACTIVITY_STATE_HANDED_OFF
           type: string
           format: enum
         heartbeatDetails:
@@ -14798,6 +14997,20 @@ components:
           allOf:
             - $ref: '#/components/schemas/ActivityOptions'
           description: Current activity options. May be different from the one used to start the activity.
+        handoffAttempt:
+          type: integer
+          description: |-
+            Handoff attempt within the activity attempt. Starts at 1 when handoff options are
+             configured, increments on handoff retries, and resets to 1 on an activity retry or applied
+             reset. Zero when handoff options are absent.
+          format: int32
+        handoffTime:
+          type: string
+          description: Most recent durably accepted handoff time. Cleared at the next worker pickup or applied reset.
+          format: date-time
+        handedOff:
+          type: boolean
+          description: True while waiting for external completion. Pending pause, cancel, or reset requests do not clear it.
     PendingActivityInfo_PauseInfo:
       type: object
       properties:
@@ -15022,15 +15235,23 @@ components:
           format: date-time
         currentAttemptScheduledTime:
           type: string
-          description: When was this task attempt scheduled
+          description: |-
+            Time the current activity task was scheduled.
+             With handoff options, this is the scheduling time of the task that opened the current
+             start-to-close window. It stays fixed across handoff retries within that window.
           format: date-time
         startedTime:
           type: string
-          description: When was this task started (this attempt)
+          description: |-
+            Time a worker picked up the current activity task.
+             With handoff options, this is when the current start-to-close window began.
+             Handoff retries within that window keep the same timestamp.
           format: date-time
         attempt:
           type: integer
-          description: Starting at 1, the number of attempts to perform this activity
+          description: |-
+            Starting at 1, the number of attempts to perform this activity
+             Handoff retries increment `PollActivityTaskQueueResponse.handoff_attempt` instead.
           format: int32
         scheduleToCloseTimeout:
           pattern: ^-?(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,9})?s$
@@ -15044,14 +15265,18 @@ components:
           pattern: ^-?(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,9})?s$
           type: string
           description: |-
-            Current attempt start -> final result reported timeout
+            Configured start-to-close timeout for the activity attempt.
+             With `handoff_options` set, an unset or zero value disables this timeout.
 
              (-- api-linter: core::0140::prepositions=disabled
                  aip.dev/not-precedent: "to" is used to indicate interval. --)
         heartbeatTimeout:
           pattern: ^-?(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,9})?s$
           type: string
-          description: Window within which the activity must report a heartbeat, or be timed out.
+          description: |-
+            Window within which the activity must report a heartbeat, or be timed out.
+             When `PollActivityTaskQueueResponse.handoff_options` is present, workers use
+             `HandoffOptions.heartbeat_timeout` before handoff.
         retryPolicy:
           allOf:
             - $ref: '#/components/schemas/RetryPolicy'
@@ -15059,6 +15284,7 @@ components:
             This is the retry policy the service uses which may be different from the one provided
              (or not) during activity scheduling. The service can override the provided one if some
              values are not specified or exceed configured system limits.
+             See `ActivityOptions.retry_policy` for behavior with handoff options.
         pollerScalingDecision:
           allOf:
             - $ref: '#/components/schemas/PollerScalingDecision'
@@ -15101,6 +15327,18 @@ components:
           description: |-
             For a workflow activity, the id of its `ACTIVITY_TASK_SCHEDULED` event. Each attempt of the
              activity has the same value. Zero for a standalone activity, or if the server does not set it.
+        handoffAttempt:
+          type: integer
+          description: |-
+            Handoff attempt within the current activity attempt. Starts at 1 when
+             `PollActivityTaskQueueResponse.handoff_options` are configured at creation or added by update.
+             Increments on handoff retries and resets to 1 on an activity retry or applied reset.
+             Zero when options are absent.
+          format: int32
+        handoffOptions:
+          allOf:
+            - $ref: '#/components/schemas/HandoffOptions'
+          description: Handoff options for this activity task.
     PollNexusOperationExecutionResponse:
       type: object
       properties:
@@ -16555,6 +16793,34 @@ components:
           description: |-
             Server validation failures could include
              last_heartbeat_details payload is too large, request failure is too large
+    RespondActivityTaskHandoffRequest:
+      type: object
+      properties:
+        taskToken:
+          type: string
+          description: The task token as received in `PollActivityTaskQueueResponse`.
+          format: bytes
+        identity:
+          type: string
+          description: The identity of the worker reporting handoff.
+        namespace:
+          type: string
+          description: The namespace containing the activity.
+        resourceId:
+          type: string
+          description: |-
+            Resource ID for routing. Contains "workflow:{workflow_id}" for workflow activities or
+             "activity:{activity_id}" for standalone activities.
+        deploymentOptions:
+          allOf:
+            - $ref: '#/components/schemas/WorkerDeploymentOptions'
+          description: |-
+            Worker deployment options configured on the worker. Must be set if the worker has
+             `WorkerDeploymentOptions` configured, regardless of whether versioning is enabled.
+      description: Reports handoff of the current activity task for external completion.
+    RespondActivityTaskHandoffResponse:
+      type: object
+      properties: {}
     RetryPolicy:
       type: object
       properties:
@@ -17585,7 +17851,8 @@ components:
           type: string
           description: |-
             Indicates how long the caller is willing to wait for an activity completion. Limits how long
-             retries will be attempted. Either this or `start_to_close_timeout` must be specified.
+             retries will be attempted. Either this timeout or `start_to_close_timeout` must be positive
+             unless both handoff phase timeouts are positive.
 
              (-- api-linter: core::0140::prepositions=disabled
                  aip.dev/not-precedent: "to" is used to indicate interval. --)
@@ -17604,19 +17871,25 @@ components:
           type: string
           description: |-
             Maximum time an activity is allowed to execute after being picked up by a worker. This
-             timeout is always retryable. Either this or `schedule_to_close_timeout` must be
-             specified.
+             timeout is always retryable. Either this timeout or `schedule_to_close_timeout` must be positive
+             unless both handoff phase timeouts are positive. See `ActivityOptions.start_to_close_timeout`
+             for timing and zero-value behavior with handoff options.
 
              (-- api-linter: core::0140::prepositions=disabled
                  aip.dev/not-precedent: "to" is used to indicate interval. --)
         heartbeatTimeout:
           pattern: ^-?(?:0|[1-9][0-9]{0,11})(?:\.[0-9]{1,9})?s$
           type: string
-          description: Maximum permitted time between successful worker heartbeats.
+          description: |-
+            Maximum permitted time between successful worker heartbeats.
+             See `ActivityOptions.heartbeat_timeout` for behavior when
+             `StartActivityExecutionRequest.handoff_options` is present.
         retryPolicy:
           allOf:
             - $ref: '#/components/schemas/RetryPolicy'
-          description: The retry policy for the activity. Will never exceed `schedule_to_close_timeout`.
+          description: |-
+            The retry policy for the activity. Will never exceed `schedule_to_close_timeout`.
+             See `ActivityOptions.retry_policy` for behavior with handoff options.
         input:
           allOf:
             - $ref: '#/components/schemas/Payloads'
@@ -17691,6 +17964,12 @@ components:
              being dispatched through a task queue. If set to true, the caller is expected to have a
              worker available and capable of processing the task. The returned task will be marked as
              started. The server may ignore this request.
+        handoffOptions:
+          allOf:
+            - $ref: '#/components/schemas/HandoffOptions'
+          description: |-
+            Enables two-phase timeouts and retries when set, including when empty.
+             See `ActivityOptions.handoff_options` for timeout normalization.
     StartActivityExecutionResponse:
       type: object
       properties:
@@ -18873,6 +19152,8 @@ components:
             - TIMEOUT_TYPE_SCHEDULE_TO_START
             - TIMEOUT_TYPE_SCHEDULE_TO_CLOSE
             - TIMEOUT_TYPE_HEARTBEAT
+            - TIMEOUT_TYPE_START_TO_HANDOFF
+            - TIMEOUT_TYPE_HANDOFF_TO_CLOSE
           type: string
           format: enum
         lastHeartbeatDetails:
@@ -22143,6 +22424,8 @@ components:
             - TIMEOUT_TYPE_SCHEDULE_TO_START
             - TIMEOUT_TYPE_SCHEDULE_TO_CLOSE
             - TIMEOUT_TYPE_HEARTBEAT
+            - TIMEOUT_TYPE_START_TO_HANDOFF
+            - TIMEOUT_TYPE_HANDOFF_TO_CLOSE
           type: string
           format: enum
     WorkflowType:

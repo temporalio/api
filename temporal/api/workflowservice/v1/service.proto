@@ -512,6 +512,26 @@ service WorkflowService {
         };
     }
 
+    // Experimental. GetWorkflowExecutionResult waits for the final result of a workflow execution
+    // chain in the caller's namespace. Workflow code uses the GetWorkflowExecutionResult command,
+    // which dispatches through the system Nexus endpoint. Direct frontend calls are unsupported.
+    //
+    // The operation returns a GetWorkflowExecutionResultResponse whose result preserves the
+    // target's original encoding metadata and is absent if the target completed without a
+    // result. If the target fails, is canceled or terminated, or times out, the operation
+    // fails with the target failure as its cause. An open target receives a completion
+    // callback that follows the chain across continue-as-new, retry, and reset.
+    //
+    // (-- api-linter: core::0127::http-annotation=disabled
+    //     aip.dev/not-precedent: This operation is invoked by workflows through system Nexus. --)
+    rpc GetWorkflowExecutionResult (GetWorkflowExecutionResultRequest) returns (GetWorkflowExecutionResultResponse) {
+        option (nexusannotations.v1.operation).tags = "exposed";
+        option (temporal.api.protometa.v1.request_header) = {
+            header: "temporal-resource-id"
+            value: "workflow:{execution.workflow_id}"
+        };
+    }
+
     // ResetWorkflowExecution will reset an existing workflow execution to a specified
     // `WORKFLOW_TASK_COMPLETED` event (exclusive). It will immediately terminate the current
     // execution instance. "Exclusive" means the identified completed event itself is not replayed

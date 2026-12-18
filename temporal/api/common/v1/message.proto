@@ -236,12 +236,16 @@ message Callback {
 
     // Metadata for a GetWorkflowExecutionResult subscription.
     message ResultSubscription {
-        // The caller's original scheduled request ID, retained when the callback is inherited by another run.
+        // The caller's original request ID. It matches attached_request_id and is stored on the
+        // callback so inherited callbacks can be removed by request ID after continue-as-new,
+        // retry, or reset.
         string request_id = 1;
         // Version 1 uses the GetWorkflowExecutionResult single-Payload result format.
         // The server must set a supported, positive version.
         int32 result_format_version = 2;
-        // Target execution resolved when the subscription was attached, including its run ID.
+        // Execution to which the subscription was originally attached, including its run ID.
+        // This value stays fixed if the callback is inherited by another run. Registration and
+        // removal retries use it to stay within the original run chain.
         WorkflowExecution resolved_execution = 3;
     }
 
@@ -256,10 +260,11 @@ message Callback {
     // callback.
     repeated Link links = 100;
 
-    // Server-authored subscription metadata. When absent, the callback uses legacy behavior.
+    // Server-authored metadata for GetWorkflowExecutionResult callbacks on the system Nexus
+    // endpoint (temporal://system). Other callbacks leave this field unset.
     // This field is not settable in the API and the service must reject it with an INVALID_ARGUMENT
-    // error on every public callback input. It is exposed because callbacks are replicated across
-    // clusters via public history events, including WorkflowExecutionStarted.
+    // error on every public callback input. It is stored with the callback in history so inheritance,
+    // reset, and replication preserve the request ID, format version, and resolved execution.
     ResultSubscription result_subscription = 101;
 }
 

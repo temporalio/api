@@ -15277,6 +15277,12 @@ components:
                2. Try to assign the next poll to a group without any pending polls,
                3. If every group has some pending polls, assign the next poll to a group randomly
                  according to the weights.
+        localTimersAndActivities:
+          type: boolean
+          description: |-
+            True if the worker may execute opted-in timers and regular Workflow Activities locally while
+             processing this Workflow Task. The worker reports local execution in RespondWorkflowTaskCompleted.
+             The offer is fixed at task start and applies only to this attempt.
     PollerGroupInfo:
       type: object
       properties:
@@ -21955,6 +21961,28 @@ components:
             Version of the SDK that processed the task. This is usually something like "1.20.0" and is
              usually the same as client-version gRPC header. This should only be set if its value changed
              since the last time recorded on the workflow (or be set on the first task).
+        localExecutionActivations:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkflowTaskCompletedMetadata_LocalExecutionActivation'
+          description: |-
+            In delivery order, the activations that resumed workflow code with outcomes from locally
+             executed Activities or timers inside this Workflow Task. The server writes the event IDs for
+             each activation by resolving the local_execution_activation_index on the outcome commands.
+    WorkflowTaskCompletedMetadata_LocalExecutionActivation:
+      type: object
+      properties:
+        workflowTime:
+          type: string
+          description: Workflow time observed by workflow code during this activation, supplied by the SDK.
+          format: date-time
+        eventIds:
+          type: array
+          items:
+            type: string
+          description: |-
+            Outcome events delivered together, in delivery order. Populated by the server in history;
+             the SDK leaves this unset in the completion request.
     WorkflowTaskFailedEventAttributes:
       type: object
       properties:
@@ -22127,6 +22155,12 @@ components:
              example on reset). Nil when the workflow is not bound to a worker.
              Used internally by the server; SDKs should not read or interpret this field.
              EXPERIMENTAL. Subject to redesign or removal.
+        localTimersAndActivities:
+          type: boolean
+          description: |-
+            The local execution offer recorded at the start of this Workflow Task attempt.
+             Used by the server to restore the offer when it rebuilds mutable state from history.
+             Workers read the offer from PollWorkflowTaskQueueResponse, not from history.
     WorkflowTaskTimedOutEventAttributes:
       type: object
       properties:

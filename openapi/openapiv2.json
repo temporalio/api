@@ -13556,6 +13556,24 @@
       },
       "description": "Used to validate the compute config without attaching it to a Worker Deployment Version."
     },
+    "WorkflowTaskCompletedMetadataLocalExecutionActivation": {
+      "type": "object",
+      "properties": {
+        "workflowTime": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Workflow time observed by workflow code during this activation, supplied by the SDK."
+        },
+        "eventIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "int64"
+          },
+          "description": "Outcome events delivered together, in delivery order. Populated by the server in history;\nthe SDK leaves this unset in the completion request."
+        }
+      }
+    },
     "apiActivityV1CallbackInfo": {
       "type": "object",
       "properties": {
@@ -18913,6 +18931,10 @@
         "pollerGroupsInfo": {
           "$ref": "#/definitions/v1PollerGroupsInfo",
           "description": "The weighted, versioned list of poller groups IDs that client should use for future polls to\nthis task queue. Client should ignore this if it has already applied a snapshot with a\nversion greater than or equal to `poller_groups_info.version`. Client is expected to:\n  1. Maintain minimum number of pollers no less than the number of groups.\n  2. Try to assign the next poll to a group without any pending polls,\n  3. If every group has some pending polls, assign the next poll to a group randomly\n    according to the weights."
+        },
+        "localTimersAndActivities": {
+          "type": "boolean",
+          "description": "True if the worker may execute opted-in timers and regular Workflow Activities locally while\nprocessing this Workflow Task. The worker reports local execution in RespondWorkflowTaskCompleted.\nThe offer is fixed at task start and applies only to this attempt."
         }
       }
     },
@@ -23057,6 +23079,14 @@
         "sdkVersion": {
           "type": "string",
           "description": "Version of the SDK that processed the task. This is usually something like \"1.20.0\" and is\nusually the same as client-version gRPC header. This should only be set if its value changed\nsince the last time recorded on the workflow (or be set on the first task)."
+        },
+        "localExecutionActivations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/WorkflowTaskCompletedMetadataLocalExecutionActivation"
+          },
+          "description": "In delivery order, the activations that resumed workflow code with outcomes from locally\nexecuted Activities or timers inside this Workflow Task. The server writes the event IDs for\neach activation by resolving the local_execution_activation_index on the outcome commands."
         }
       }
     },
@@ -23221,6 +23251,10 @@
         "sessionInfo": {
           "$ref": "#/definitions/v1SessionInfo",
           "description": "Session info of this workflow as of this task start, so the server can rebuild it from history (for\nexample on reset). Nil when the workflow is not bound to a worker.\nUsed internally by the server; SDKs should not read or interpret this field.\nEXPERIMENTAL. Subject to redesign or removal."
+        },
+        "localTimersAndActivities": {
+          "type": "boolean",
+          "description": "The local execution offer recorded at the start of this Workflow Task attempt.\nUsed by the server to restore the offer when it rebuilds mutable state from history.\nWorkers read the offer from PollWorkflowTaskQueueResponse, not from history."
         }
       }
     },

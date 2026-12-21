@@ -10,8 +10,8 @@ option ruby_package = "Temporalio::Api::Sdk::V1";
 option csharp_namespace = "Temporalio.Api.Sdk.V1";
 
 // SDKs generate their Stream API from these messages. They stay in the SDK and don't go to the
-// server. The SDK picks the Store from `StreamRef`, so Store requests in
-// `temporal.api.streamservice.v1` carry only the Stream id.
+// server. The SDK selects a Store from `StreamRef`. Store requests in
+// `temporal.api.streamservice.v1` contain only the Stream id.
 
 import "google/protobuf/duration.proto";
 
@@ -19,13 +19,12 @@ import "temporal/api/enums/v1/stream.proto";
 import "temporal/api/stream/v1/message.proto";
 
 // Experimental. Might change in the future.
-// A reference to a Stream. Callers treat `id` as opaque. A Store can reuse an expired id only
-// after it forgets the Stream. SDKs encode references with this message so that other SDKs can
-// decode them.
+// Callers treat `id` as opaque. A Store can reuse an expired id only after it forgets the Stream.
+// SDKs encode references with this message so that other SDKs can decode them.
 message StreamRef {
   string id = 1;
-  // The Store that holds the Stream. If empty, the SDK picks one. Otherwise it has to match a
-  // registered Store. Store and server requests omit it.
+  // When empty, the SDK picks the Store. Otherwise it has to match a registered Store.
+  // This field is local to the SDK. Store and server requests omit it.
   string store = 2;
 }
 
@@ -56,9 +55,7 @@ message CreateStreamResponse {
 message AppendRecordsRequest {
   // Required.
   StreamRef stream_ref = 1;
-  // Required. The Producer that writes the batch.
   temporal.api.stream.v1.Producer producer = 2;
-  // Required. A batch has at least one Record.
   repeated temporal.api.stream.v1.AppendRecord records = 3;
 }
 
@@ -69,15 +66,14 @@ message AppendRecordsRequest {
 message FlushStreamRequest {
   // Required.
   StreamRef stream_ref = 1;
-  // Required. In a Workflow, each Workflow Task is its own Producer, but a flush waits for the
-  // appends of the whole run.
+  // Required. Each Workflow Task is its own Producer, but a flush covers every append from the run.
   temporal.api.stream.v1.Producer producer = 2;
 }
 
 // Experimental. Might change in the future.
 message FlushStreamResponse {
-  // Optional. The last offset the Store returned for the earlier appends. A reader can start after
-  // it.
+  // Optional. The last offset the Store returned for this Producer's appends before the flush.
+  // Empty if the Store returned none. A reader can start after this offset.
   bytes last_offset = 1;
 }
 
@@ -92,7 +88,7 @@ message ReadRecordsRequest {
   bytes after_offset = 2;
   // Zero uses the configured default.
   int32 max_records = 3;
-  // Target page size in bytes. A larger Record is returned on its own, within the SDK hard limit.
+  // One Record can exceed this target unless an SDK hard limit rejects it.
   int64 max_bytes = 4;
   google.protobuf.Duration wait = 5;
 }

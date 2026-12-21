@@ -9,9 +9,9 @@ option java_outer_classname = "StreamProto";
 option ruby_package = "Temporalio::Api::Sdk::V1";
 option csharp_namespace = "Temporalio.Api.Sdk.V1";
 
-// SDKs generate their Stream API from the messages in this file. No server API takes these
-// messages. The SDK selects a Store from `StreamRef`. Store requests in
-// `temporal.api.streamservice.v1` contain only the Stream id.
+// SDKs generate their Stream API from these messages. They stay in the SDK and don't go to the
+// server. The SDK picks the Store from `StreamRef`, so Store requests in
+// `temporal.api.streamservice.v1` carry only the Stream id.
 
 import "google/protobuf/duration.proto";
 
@@ -24,9 +24,8 @@ import "temporal/api/stream/v1/message.proto";
 // decode them.
 message StreamRef {
   string id = 1;
-  // The Store that holds the Stream. When empty, the SDK chooses the Store. Otherwise it must
-  // match the name of a Store registered with the SDK. This field is local to the SDK. Store and
-  // server requests omit it.
+  // The Store that holds the Stream. If empty, the SDK picks one. Otherwise it has to match a
+  // registered Store. Store and server requests omit it.
   string store = 2;
 }
 
@@ -52,8 +51,8 @@ message CreateStreamResponse {
 }
 
 // Experimental. Might change in the future.
-// A request to append a batch of Records to a Stream. It uses the Store request contract, with a
-// `StreamRef` for SDK routing.
+// A batch of Records to append to a Stream. Uses the Store request contract, with a `StreamRef`
+// for SDK routing.
 message AppendRecordsRequest {
   // Required.
   StreamRef stream_ref = 1;
@@ -64,28 +63,26 @@ message AppendRecordsRequest {
 }
 
 // Experimental. Might change in the future.
-// A request to wait for every earlier append to the Stream from this client or Workflow run. The
-// flush returns when the Store has responded to all of them, and fails with the first refused
-// append that no earlier flush reported. The SDK handles a flush itself, so no flush request goes
-// to a Store or to the server.
+// A flush waits for every earlier append to the Stream from this client or Workflow run. It fails
+// with the first refused append that no earlier flush reported. The SDK handles a flush itself
+// and doesn't send it to a Store or the server.
 message FlushStreamRequest {
   // Required.
   StreamRef stream_ref = 1;
-  // Required. The Producer whose appends to wait for. In a Workflow, each Workflow Task has its own
-  // Producer, but a flush waits for the appends of every Workflow Task of the run.
+  // Required. In a Workflow, each Workflow Task is its own Producer, but a flush waits for the
+  // appends of the whole run.
   temporal.api.stream.v1.Producer producer = 2;
 }
 
 // Experimental. Might change in the future.
 message FlushStreamResponse {
-  // Optional. The last offset that the Store returned for the earlier appends. Empty if the Store
-  // returned no offset. A reader can start reading after this offset.
+  // Optional. The last offset the Store returned for the earlier appends. A reader can start after
+  // it.
   bytes last_offset = 1;
 }
 
 // Experimental. Might change in the future.
-// A request to read Records from a Stream, after an offset. It uses the Store request contract,
-// with a `StreamRef` for SDK routing.
+// Uses the Store request contract, with a `StreamRef` for SDK routing.
 message ReadRecordsRequest {
   // Required.
   StreamRef stream_ref = 1;
@@ -94,8 +91,7 @@ message ReadRecordsRequest {
   bytes after_offset = 2;
   // Zero uses the configured default.
   int32 max_records = 3;
-  // Target page size in bytes. A larger Record is returned in a page of its own, up to the SDK's
-  // hard limit.
+  // Target page size in bytes. A larger Record is returned on its own, within the SDK hard limit.
   int64 max_bytes = 4;
   google.protobuf.Duration wait = 5;
 }

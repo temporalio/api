@@ -36,7 +36,7 @@ interface stream-service {
     /// @nexus.doc "The Stream id. It must not be empty."
     id: string,
     /// @nexus.doc
-    ///   "If empty, the SDK chooses the Store. Otherwise it must name a registered Store."
+    ///   "If empty, the SDK picks the Store. Otherwise it has to match a registered Store."
     store: option<string>,
   }
 
@@ -181,7 +181,7 @@ interface stream-service {
     stream-id-conflict-policy-use-existing,
   }
 
-  /// @nexus.doc "A request to append a batch of Records to a Stream."
+  /// @nexus.doc "A batch of Records to append to a Stream."
   /// @nexus.proto "temporal.api.sdk.v1.AppendRecordsRequest"
   record append-records-request {
     stream-ref: stream-ref,
@@ -198,17 +198,16 @@ interface stream-service {
 
   /// @nexus.proto "temporal.api.streamservice.v1.AppendRecordsResponse"
   record append-records-response {
-    // Optional. A Store may leave it empty.
+    // The Store sets the offset when it can.
     last-offset: option<list<u8>>,
   }
 
   /// @nexus.doc
-  ///   "A request to wait for every earlier append to the Stream from this client or Workflow run."
+  ///   "A flush waits for every earlier append to the Stream from this client or Workflow run."
   /// @nexus.proto "temporal.api.sdk.v1.FlushStreamRequest"
   record flush-stream-request {
     stream-ref: stream-ref,
-    // Same sources as `append-records-request`, so a flush waits for the appends of the same
-    // Producer.
+    // Same sources as `append-records-request`, so a flush finds the appends of the same Producer.
     /// @nexus.doc
     ///   "The Producer whose appends to wait for. Defaults to the Producer of the calling context."
     /// @nexus.source targets="workflow" python="workflow_producer()"
@@ -225,7 +224,7 @@ interface stream-service {
     last-offset: option<list<u8>>,
   }
 
-  /// @nexus.doc "A request to read Records from a Stream, after an offset."
+  /// @nexus.doc "Read Records after an offset."
   /// @nexus.proto "temporal.api.sdk.v1.ReadRecordsRequest"
   record read-records-request {
     stream-ref: stream-ref,
@@ -263,7 +262,7 @@ interface stream-service {
     constructor(stream-ref: stream-ref, created: option<bool>);
 
     // In Workflow code, `append` takes no `producer`, because the SDK sets it from the Workflow.
-    // `append` is sync because it returns before the Store writes the Records.
+    // `append` is sync because it doesn't wait for the Store.
     /// @nexus.doc
     ///   "Append values. The Store writes them later, and a refused append fails the next flush."
     /// @nexus.operation "append-records"

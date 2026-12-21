@@ -140,6 +140,9 @@ func loadAPINext(ctx context.Context, root string, paths []string) (map[string]*
 		}
 		maps.Copy(annotations, accepted)
 	}
+	if err := validateExcludedChannels(tags, paths, byPath); err != nil {
+		return nil, nil, nil, err
+	}
 	return byPath, tags, annotations, nil
 }
 

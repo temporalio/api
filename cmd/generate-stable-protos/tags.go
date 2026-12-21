@@ -13,7 +13,13 @@ import (
 const (
 	draftFieldName   ir.FullName = "temporal.api.protometa.v1.draft"
 	draftMessageName ir.FullName = "temporal.api.protometa.v1.draft_message"
+	draftMethodName  ir.FullName = "temporal.api.protometa.v1.draft_method"
 )
+
+var draftMethodCoveredServices = map[ir.FullName]bool{
+	"temporal.api.workflowservice.v1.WorkflowService": true,
+	"temporal.api.operatorservice.v1.OperatorService": true,
+}
 
 type draftTags map[ir.FullName]struct{}
 
@@ -59,6 +65,19 @@ type draftAnnotations map[ir.FullName]draftFeature
 
 type draftFeature = string
 
+func (tags draftTags) feature(opts ir.MessageValue, name ir.FullName) (string, bool) {
+	if _, ok := tags[name]; !ok {
+		return "", false
+	}
+	for v := range opts.Fields() {
+		if v.Field().FullName() == name {
+			feature, ok := v.AsString()
+			return feature, ok
+		}
+	}
+	return "", false
+}
+
 // validateDraftAnnotations rejects unsupported or malformed draft annotations in f and
 // returns the accepted ones.
 func validateDraftAnnotations(tags draftTags, f *ir.File) (draftAnnotations, error) {
@@ -69,7 +88,8 @@ func validateDraftAnnotations(tags draftTags, f *ir.File) (draftAnnotations, err
 				continue
 			}
 			if !((placement == "field" && v.Field().FullName() == draftFieldName) ||
-				(placement == "message" && v.Field().FullName() == draftMessageName)) {
+				(placement == "message" && v.Field().FullName() == draftMessageName) ||
+				(placement == "method" && v.Field().FullName() == draftMethodName)) {
 				return fmt.Errorf("%s: unsupported draft annotation on %s", name, placement)
 			}
 			feature, ok := v.AsString()
@@ -124,8 +144,24 @@ func validateDraftAnnotations(tags draftTags, f *ir.File) (draftAnnotations, err
 			if err := check(string(m.FullName()), "method", m.Options()); err != nil {
 				return nil, err
 			}
-			input, _ := m.Input()
-			output, _ := m.Output()
+			input, inStream := m.Input()
+			output, outStream := m.Output()
+			if methodFeature, ok := tags.feature(m.Options(), draftMethodName); ok {
+				if inStream || outStream {
+					return nil, fmt.Errorf("%s: draft_method is not supported on streaming RPC", m.FullName())
+				}
+				if !isCoveredDraftMethodService(s.FullName()) {
+					return nil, fmt.Errorf("%s: draft_method is not supported on service %s", m.FullName(), s.FullName())
+				}
+				for _, t := range []ir.Type{input, output} {
+					for _, typeFeature := range draftTypeFeatures(tags, t) {
+						if typeFeature != methodFeature {
+							return nil, fmt.Errorf("%s: draft_method feature %q does not match draft type %s feature %q", m.FullName(), methodFeature, t.FullName(), typeFeature)
+						}
+					}
+				}
+				continue
+			}
 			for _, t := range []ir.Type{input, output} {
 				if isDraftType(tags, t) {
 					return nil, fmt.Errorf("%s: RPC references draft type %s unavailable in the stable API", m.FullName(), t.FullName())
@@ -134,6 +170,23 @@ func validateDraftAnnotations(tags draftTags, f *ir.File) (draftAnnotations, err
 		}
 	}
 	return accepted, nil
+}
+
+func isCoveredDraftMethodService(serviceName ir.FullName) bool {
+	if !strings.HasPrefix(string(serviceName), "temporal.api.") {
+		return true
+	}
+	return draftMethodCoveredServices[serviceName]
+}
+
+func draftTypeFeatures(tags draftTags, t ir.Type) []string {
+	var features []string
+	for cur := t; !cur.IsZero() && !cur.IsPredeclared(); cur = cur.Parent() {
+		if feature, ok := tags.feature(cur.Options(), draftMessageName); ok {
+			features = append(features, feature)
+		}
+	}
+	return features
 }
 
 func isDraftType(tags draftTags, t ir.Type) bool {

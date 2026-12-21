@@ -11,6 +11,13 @@ func findDraftNodes(tags draftTags, f *ir.File) []ast.DeclAny {
 	for t := range seq.Values(f.Types()) {
 		walkType(tags, t, &dels)
 	}
+	for s := range seq.Values(f.Services()) {
+		for m := range seq.Values(s.Methods()) {
+			if tags.has(m.Options()) {
+				dels = append(dels, m.AST().AsAny())
+			}
+		}
+	}
 	return dels
 }
 

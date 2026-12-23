@@ -260,10 +260,10 @@ interface stream-service {
   resource %stream {
     constructor(stream-ref: stream-ref, created: option<bool>);
 
-    // Sends the Records to the Store and doesn't wait for the result, so it's sync. In Workflow
-    // code the SDK sets the Producer, so the generated `append` has no `producer`.
+    // Doesn't wait for the Store, so it's sync. In Workflow code the SDK sets the Producer, so the
+    // generated `append` has no `producer`.
     /// @nexus.doc
-    ///   "Append values without waiting for the Store. A refusal fails the next flush."
+    ///   "Append values without waiting for the Store. A flush reports a refusal."
     /// @nexus.operation "append-records"
     /// @nexus.varargs "records"
     /// @nexus.impl targets="workflow" python="workflow_append_records" sync="true"
@@ -273,10 +273,10 @@ interface stream-service {
       producer: option<producer>,
     );
 
-    // Waits until the Store has written or refused the appends so far. In Workflow code the SDK
-    // sets the Producer, so the generated `flush` has no `producer`.
+    // Waits for the appends so far. In Workflow code the SDK sets the Producer, so the generated
+    // `flush` has no `producer`.
     /// @nexus.doc
-    ///   "Wait for the appends so far and return the last offset. It fails if the Store refused one since the previous flush."
+    ///   "Wait for the appends so far and return the last offset. In Workflow code, the SDK sends a refused append again, and a flush fails if the Store still refuses it. In client or Activity code, the SDK doesn't send a refused append again, and the next flush fails."
     /// @nexus.operation "flush-stream"
     /// @nexus.impl targets="workflow" python="workflow_flush_stream"
     ///   returns="flush-stream-response"
@@ -322,7 +322,7 @@ interface stream-service {
   append-records: func(request: append-records-request) -> append-records-response;
 
   /// @nexus.doc
-  ///   "Wait until the Store has written or refused the caller's appends so far. Return the last offset."
+  ///   "Wait for the caller's appends so far. Return the last offset, or fail with the Store's refusal."
   /// @nexus.operation name="FlushStream"
   /// @nexus.api-omit
   flush-stream: func(request: flush-stream-request) -> flush-stream-response;

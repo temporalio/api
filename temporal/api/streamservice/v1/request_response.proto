@@ -43,17 +43,17 @@ message CreateStreamResponse {
 // Experimental. Might change in the future.
 // A batch of Records to append to a Stream.
 //
-// A Store writes a batch one time, also when it gets the batch again.
+// A Store writes the Records of a batch one time, also when it gets them again.
 //
 // - A retry repeats the request id. A Store remembers the request ids of the recent batches that
 //   it wrote. If it still remembers the id, it returns the original response and does not write
 //   the batch again. A retry with an empty or forgotten request id can write the batch a second
 //   time.
-// - A Store keeps nothing about a batch that it refused, because the SDK sends a refused batch of
-//   a `workflow` Producer again, with the same request id, attempt and `sequence`.
-// - A Worker that replays a Workflow sends an append again, with the same `workflow` Producer,
-//   attempt and `sequence`. A Store recognizes that batch by its `sequence`, so it doesn't keep
-//   the request id of each batch of a Workflow.
+// - A Store keeps nothing about a batch that it refused, because the SDK sends the Records of a
+//   refused batch of a `workflow` Producer again, with the same attempt and `sequence`.
+// - A Worker that replays a Workflow sends Records again, with the same `workflow` Producer and
+//   attempt. It can group them in other batches. A Store recognizes the Records by their
+//   positions (see `sequence`), so it doesn't keep the request id of each batch of a Workflow.
 message AppendRecordsRequest {
     // Required.
     string stream_id = 1;
@@ -62,15 +62,20 @@ message AppendRecordsRequest {
     // Required. A batch has at least one Record.
     repeated temporal.api.stream.v1.AppendRecord records = 3;
     // Required for a `workflow` Producer, and 0 for any other Producer. It's the position of the
-    // batch among the batches of its Workflow Task attempt to the Stream, starting at 1.
+    // first Record of the batch among the Records that its Workflow Task attempt appends to the
+    // Stream, starting at 1. A batch with `n` Records has the positions `sequence` to
+    // `sequence + n - 1`.
     //
-    // For each attempt on a Stream, a Store keeps the first and the highest `sequence` that it
-    // wrote. A Store that fences may keep them for the newest attempt only.
+    // For each attempt on a Stream, a Store keeps the first and the last position that it wrote.
+    // A Store that fences may keep them for the newest attempt only.
     //
-    // - It writes the first batch that it gets from an attempt, whatever its `sequence`, and then
-    //   only the batch with the next `sequence` after the highest.
-    // - For a `sequence` from the first to the highest, it writes nothing and returns success.
-    // - For any other `sequence`, it returns `OUT_OF_SEQUENCE`.
+    // - It writes the first batch that it gets from an attempt, whatever its `sequence`.
+    // - It writes a batch that starts at the position after the last.
+    // - For a batch that starts from the first to the last position and ends after the last, it
+    //   writes only the Records after the last position.
+    // - For a batch that starts at or after the first position and ends at or before the last, it
+    //   writes nothing and returns success.
+    // - For any other batch, it returns `OUT_OF_SEQUENCE`.
     int64 sequence = 4;
 }
 

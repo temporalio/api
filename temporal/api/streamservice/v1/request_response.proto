@@ -61,21 +61,25 @@ message AppendRecordsRequest {
     temporal.api.stream.v1.Producer producer = 2;
     // Required. A batch has at least one Record.
     repeated temporal.api.stream.v1.AppendRecord records = 3;
-    // Required for a `workflow` Producer, and 0 for any other Producer. It's the position of the
-    // first Record of the batch among the Records that its Workflow Task attempt appends to the
-    // Stream, starting at 1. A batch with `n` Records has the positions `sequence` to
-    // `sequence + n - 1`.
+    // Required for a `workflow` Producer, and 0 for any other Producer.
     //
-    // For each attempt on a Stream, a Store keeps the first and the last position that it wrote.
-    // A Store that fences may keep them for the newest attempt only.
+    // The Records that one Workflow Task attempt appends to a Stream have the positions 1, 2, 3
+    // and so on. `sequence` is the position of the first Record of this batch.
     //
-    // - It writes the first batch that it gets from an attempt, whatever its `sequence`.
-    // - It writes a batch that starts at the position after the last.
-    // - For a batch that starts from the first to the last position and ends after the last, it
-    //   writes only the Records after the last position.
-    // - For a batch that starts at or after the first position and ends at or before the last, it
-    //   writes nothing and returns success.
-    // - For any other batch, it returns `OUT_OF_SEQUENCE`.
+    // For each attempt on a Stream, a Store keeps the positions of the first and the last Record
+    // that it wrote. So it writes each Record one time, also when it gets the Record again in
+    // another batch. For example, a Store wrote Records 1 to 3 of an attempt. Then it gets one of
+    // these batches.
+    //
+    // - For Records 4 to 5, it writes both.
+    // - For Records 2 to 5, it writes only 4 and 5.
+    // - For Records 1 to 3, it writes nothing and returns success.
+    // - For Records 5 to 6, it returns `OUT_OF_SEQUENCE`, because Record 4 is missing.
+    //
+    // The first Record that a Store writes for an attempt can have a position above 1, for example
+    // after a Workflow reset. A batch that starts before that Record gets `OUT_OF_SEQUENCE`.
+    //
+    // A Store that fences may keep the positions for the newest attempt only.
     int64 sequence = 4;
 }
 

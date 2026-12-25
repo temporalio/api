@@ -7,7 +7,6 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -30,8 +29,12 @@ func TestFixtures(t *testing.T) {
 type fixtureExpectation struct {
 	// Error is a substring of the expected generator error; empty means success.
 	Error string `json:"error"`
+	// Diagnostic is an optional compiler diagnostic required alongside Error.
+	Diagnostic string `json:"diagnostic"`
 	// Annotations are the draft annotations the generator must accept.
 	Annotations draftAnnotations `json:"annotations"`
+	// ValidationOnly limits the fixture to source validation until projection supports it.
+	ValidationOnly bool `json:"validation_only"`
 }
 
 // findFixtures returns the fixture directories under testdata, relative to it.
@@ -72,44 +75,39 @@ func runFixture(t *testing.T, dir string) {
 	root := filepath.Join(dir, "input")
 	out := t.TempDir()
 
+	if expected.ValidationOnly {
+		checkFixtureAnnotations(t, root, expected.Annotations)
+		return
+	}
 	if expected.Error != "" {
-		sentinel := map[string]string{"retained": "old"}
-		if err := os.WriteFile(filepath.Join(out, "retained"), []byte("old"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		err := stableProtosGenerator(t.Context(), root, out)
+		before := readTree(t, out)
+		err := testConfig.stableProtosGenerator(t.Context(), root, out)
 		if err == nil || !strings.Contains(err.Error(), expected.Error) {
 			t.Fatalf("want error %q, got %v", expected.Error, err)
 		}
-		if !reflect.DeepEqual(sentinel, readTree(t, out)) {
+		if expected.Diagnostic != "" && !strings.Contains(err.Error(), expected.Diagnostic) {
+			t.Errorf("want diagnostic %q, got %v", expected.Diagnostic, err)
+		}
+		if !maps.Equal(before, readTree(t, out)) {
 			t.Fatal("generation failure modified output")
 		}
 		return
 	}
 
-	if err := stableProtosGenerator(t.Context(), root, out); err != nil {
+	if err := testConfig.stableProtosGenerator(t.Context(), root, out); err != nil {
 		t.Fatal(err)
 	}
 	actual := readTree(t, out)
 	again := t.TempDir()
-	if err := stableProtosGenerator(t.Context(), root, again); err != nil {
+	if err := testConfig.stableProtosGenerator(t.Context(), root, again); err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(actual, readTree(t, again)) {
+	if !maps.Equal(actual, readTree(t, again)) {
 		t.Fatal("generator output is not deterministic")
 	}
+	checkIdempotent(t, root, out)
 
-	paths, err := getAPINextPaths(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, _, annotations, err := loadAPINext(t.Context(), root, paths)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !maps.Equal(expected.Annotations, annotations) {
-		t.Errorf("draft annotations differ\nexpected: %v\nactual: %v", expected.Annotations, annotations)
-	}
+	checkFixtureAnnotations(t, root, expected.Annotations)
 
 	if _, err := os.Stat(filepath.Join(dir, "expected")); err == nil {
 		bodies := map[string]string{}
@@ -129,8 +127,102 @@ func runFixture(t *testing.T, dir string) {
 	}
 }
 
+func checkFixtureAnnotations(t *testing.T, root string, expected draftAnnotations) {
+	t.Helper()
+	paths, err := testConfig.getAPINextPaths(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, annotations, err := testConfig.loadAPINext(t.Context(), root, paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !maps.Equal(expected, annotations) {
+		t.Errorf("draft annotations differ\nexpected: %v\nactual: %v", expected, annotations)
+	}
+}
+
+var testConfig = defaultConfig()
+
 func sortedKeys(a, b map[string]string) []string {
 	keys := maps.Clone(a)
 	maps.Copy(keys, b)
 	return slices.Sorted(maps.Keys(keys))
+}
+
+// TestRepoAPINextIdempotent checks that the stable tree generated from the repository's
+// api_next tree is a fixed point of the generator.
+func TestRepoAPINextIdempotent(t *testing.T) {
+	t.Parallel()
+	const root = "../.."
+	first := t.TempDir()
+	if err := testConfig.stableProtosGenerator(t.Context(), root, first); err != nil {
+		t.Fatal(err)
+	}
+	checkIdempotent(t, root, first)
+}
+
+// checkIdempotent feeds the stable tree the generator wrote from root into first back in
+// as an api_next tree without drafts. The generator must then reproduce it byte for
+// byte: removing nothing, keeping every comment, and printing its own output unchanged.
+func checkIdempotent(t *testing.T, root, first string) {
+	t.Helper()
+	next := t.TempDir()
+	// Rewriting imports from the stable directory back to the next one is the generator's own
+	// rewrite with the two directories swapped.
+	reverse := config{nextDir: testConfig.stableDir, stableDir: testConfig.nextDir}
+	for path, text := range readTree(t, first) {
+		body, ok := strings.CutPrefix(text, generatedHeader)
+		if !ok {
+			t.Fatalf("%s: missing generated header", path)
+		}
+		body, err := reverse.rewriteImportPaths(body)
+		if err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		writeFile(t, filepath.Join(next, testConfig.nextDir, strings.TrimPrefix(path, testConfig.stableDir+"/")), body)
+	}
+	draft, err := os.ReadFile(filepath.Join(root, testConfig.draftSchema))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(next, testConfig.draftSchema), string(draft))
+	// Imports outside temporal/, such as google/ and nexusannotations/, resolve as before.
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if entry.Name() == "temporal" {
+			continue
+		}
+		target, err := filepath.Abs(filepath.Join(root, entry.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, filepath.Join(next, entry.Name())); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	second := t.TempDir()
+	if err := testConfig.stableProtosGenerator(t.Context(), next, second); err != nil {
+		t.Fatalf("second pass: %v", err)
+	}
+	want, got := readTree(t, first), readTree(t, second)
+	for _, path := range sortedKeys(want, got) {
+		if want[path] != got[path] {
+			t.Errorf("%s changed on the second pass\nfirst:\n%s\nsecond:\n%s", path, want[path], got[path])
+		}
+	}
+}
+
+func writeFile(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
 }

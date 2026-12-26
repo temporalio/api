@@ -1139,6 +1139,47 @@
         ]
       }
     },
+    "/api/v1/namespaces/{namespace}/activity-handoff": {
+      "post": {
+        "summary": "RespondActivityTaskHandoff durably records that the current activity delivery is awaiting\nexternal completion. Call after the external system durably accepts the submitted work.",
+        "description": "A successful response leaves the task token valid for heartbeats and completion. Repeating\nthis call with the same valid token succeeds without changing the handoff time or deadlines.\nFails with `NotFound` if the token is no longer valid. Does not support reporting by ID.\nA timeout or retry does not stop work already running in the external system; applications\nmust make external submissions idempotent.",
+        "operationId": "RespondActivityTaskHandoff2",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1RespondActivityTaskHandoffResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "namespace",
+            "description": "The namespace containing the activity.",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/WorkflowServiceRespondActivityTaskHandoffBody"
+            }
+          }
+        ],
+        "tags": [
+          "WorkflowService"
+        ]
+      }
+    },
     "/api/v1/namespaces/{namespace}/activity-heartbeat": {
       "post": {
         "summary": "RecordActivityTaskHeartbeat is optionally called by workers while they execute activities.",
@@ -6795,6 +6836,47 @@
         ]
       }
     },
+    "/namespaces/{namespace}/activity-handoff": {
+      "post": {
+        "summary": "RespondActivityTaskHandoff durably records that the current activity delivery is awaiting\nexternal completion. Call after the external system durably accepts the submitted work.",
+        "description": "A successful response leaves the task token valid for heartbeats and completion. Repeating\nthis call with the same valid token succeeds without changing the handoff time or deadlines.\nFails with `NotFound` if the token is no longer valid. Does not support reporting by ID.\nA timeout or retry does not stop work already running in the external system; applications\nmust make external submissions idempotent.",
+        "operationId": "RespondActivityTaskHandoff",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1RespondActivityTaskHandoffResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "namespace",
+            "description": "The namespace containing the activity.",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/WorkflowServiceRespondActivityTaskHandoffBody"
+            }
+          }
+        ],
+        "tags": [
+          "WorkflowService"
+        ]
+      }
+    },
     "/namespaces/{namespace}/activity-heartbeat": {
       "post": {
         "summary": "RecordActivityTaskHeartbeat is optionally called by workers while they execute activities.",
@@ -12319,6 +12401,29 @@
         }
       }
     },
+    "WorkflowServiceRespondActivityTaskHandoffBody": {
+      "type": "object",
+      "properties": {
+        "taskToken": {
+          "type": "string",
+          "format": "byte",
+          "description": "The task token as received in `PollActivityTaskQueueResponse`."
+        },
+        "identity": {
+          "type": "string",
+          "description": "The identity of the worker reporting handoff."
+        },
+        "resourceId": {
+          "type": "string",
+          "description": "Resource ID for routing. Contains \"workflow:{workflow_id}\" for workflow activities or\n\"activity:{activity_id}\" for standalone activities."
+        },
+        "deploymentOptions": {
+          "$ref": "#/definitions/v1WorkerDeploymentOptions",
+          "description": "Worker deployment options configured on the worker. Must be set if the worker has\n`WorkerDeploymentOptions` configured, regardless of whether versioning is enabled."
+        }
+      },
+      "description": "Reports handoff of the current activity task for external completion."
+    },
     "WorkflowServiceSetCurrentDeploymentBody": {
       "type": "object",
       "properties": {
@@ -12594,7 +12699,7 @@
         },
         "scheduleToCloseTimeout": {
           "type": "string",
-          "description": "Indicates how long the caller is willing to wait for an activity completion. Limits how long\nretries will be attempted. Either this or `start_to_close_timeout` must be specified.\n"
+          "description": "Indicates how long the caller is willing to wait for an activity completion. Limits how long\nretries will be attempted. Either this timeout or `start_to_close_timeout` must be positive\nunless both handoff phase timeouts are positive.\n"
         },
         "scheduleToStartTimeout": {
           "type": "string",
@@ -12602,15 +12707,15 @@
         },
         "startToCloseTimeout": {
           "type": "string",
-          "description": "Maximum time an activity is allowed to execute after being picked up by a worker. This\ntimeout is always retryable. Either this or `schedule_to_close_timeout` must be\nspecified.\n"
+          "description": "Maximum time an activity is allowed to execute after being picked up by a worker. This\ntimeout is always retryable. Either this timeout or `schedule_to_close_timeout` must be positive\nunless both handoff phase timeouts are positive. See `ActivityOptions.start_to_close_timeout`\nfor timing and zero-value behavior with handoff options.\n"
         },
         "heartbeatTimeout": {
           "type": "string",
-          "description": "Maximum permitted time between successful worker heartbeats."
+          "description": "Maximum permitted time between successful worker heartbeats.\nSee `ActivityOptions.heartbeat_timeout` for behavior when\n`StartActivityExecutionRequest.handoff_options` is present."
         },
         "retryPolicy": {
           "$ref": "#/definitions/v1RetryPolicy",
-          "description": "The retry policy for the activity. Will never exceed `schedule_to_close_timeout`."
+          "description": "The retry policy for the activity. Will never exceed `schedule_to_close_timeout`.\nSee `ActivityOptions.retry_policy` for behavior with handoff options."
         },
         "input": {
           "$ref": "#/definitions/v1Payloads",
@@ -12671,6 +12776,10 @@
         "requestEagerExecution": {
           "type": "boolean",
           "description": "Request that the first activity task be returned directly in the start response instead of\nbeing dispatched through a task queue. If set to true, the caller is expected to have a\nworker available and capable of processing the task. The returned task will be marked as\nstarted. The server may ignore this request."
+        },
+        "handoffOptions": {
+          "$ref": "#/definitions/v1HandoffOptions",
+          "description": "Enables two-phase timeouts and retries when set, including when empty.\nSee `ActivityOptions.handoff_options` for timeout normalization."
         }
       }
     },
@@ -13852,11 +13961,11 @@
         },
         "heartbeatTimeout": {
           "type": "string",
-          "description": "Maximum permitted time between successful worker heartbeats."
+          "description": "Maximum permitted time between successful worker heartbeats.\nSee `ActivityOptions.heartbeat_timeout` for behavior with handoff options."
         },
         "retryPolicy": {
           "$ref": "#/definitions/v1RetryPolicy",
-          "description": "The retry policy for the activity. Will never exceed `schedule_to_close_timeout`."
+          "description": "The retry policy for the activity. Will never exceed `schedule_to_close_timeout`.\nSee `ActivityOptions.retry_policy` for behavior with handoff options."
         },
         "heartbeatDetails": {
           "$ref": "#/definitions/v1Payloads",
@@ -13875,7 +13984,7 @@
         "attempt": {
           "type": "integer",
           "format": "int32",
-          "description": "The attempt this activity is currently on. Incremented each time a new attempt is scheduled."
+          "description": "The attempt this activity is currently on. Activity retries increment this count;\nhandoff retries increment `ActivityExecutionInfo.handoff_attempt` instead."
         },
         "executionDuration": {
           "type": "string",
@@ -13998,6 +14107,24 @@
         "lastWorkerPrincipal": {
           "$ref": "#/definitions/v1ResolvedPrincipal",
           "description": "Authenticated principal of the worker that most recently interacted with this activity execution."
+        },
+        "handoffAttempt": {
+          "type": "integer",
+          "format": "int32",
+          "description": "Handoff attempt within the current activity attempt. Starts at 1 when\n`ActivityExecutionInfo.handoff_options` are configured at creation or added by update.\nIncrements on handoff retries and resets to 1 on an activity retry or applied reset.\nZero when options are absent."
+        },
+        "handoffTime": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Most recent durably recorded handoff time. Retained through retry backoff, waiting for the\nnext worker pickup, and terminal closure. Cleared when a reset is applied or the next delivery\nstarts on a worker."
+        },
+        "handedOff": {
+          "type": "boolean",
+          "description": "True while the current delivery awaits external completion, independent of\n`ActivityExecutionInfo.run_state`. Cleared when the delivery ends or is reset;\npending pause, cancel, or reset requests do not clear it."
+        },
+        "handoffOptions": {
+          "$ref": "#/definitions/v1HandoffOptions",
+          "description": "Server-normalized and defaulted handoff options, if configured."
         }
       },
       "description": "Information about a standalone activity."
@@ -14148,23 +14275,23 @@
         },
         "scheduleToCloseTimeout": {
           "type": "string",
-          "description": "Indicates how long the caller is willing to wait for an activity completion. Limits how long\nretries will be attempted. Either this or `start_to_close_timeout` must be specified.\n"
+          "description": "Indicates how long the caller is willing to wait for an activity completion. Limits how long\nretries will be attempted. Either this timeout or `start_to_close_timeout` must be positive\nunless both handoff phase timeouts are positive.\n"
         },
         "scheduleToStartTimeout": {
           "type": "string",
-          "description": "Limits time an activity task can stay in a task queue before a worker picks it up. This\ntimeout is always non retryable, as all a retry would achieve is to put it back into the same\nqueue. Defaults to `schedule_to_close_timeout` or workflow execution timeout if not\nspecified.\n"
+          "description": "Limits time an activity task can stay in a task queue before a worker picks it up. This\ntimeout is always non retryable, as all a retry would achieve is to put it back into the same\nqueue. Defaults to `schedule_to_close_timeout` or workflow execution timeout if not\nspecified. With `handoff_options` set, defaults to a positive\n`schedule_to_close_timeout`, otherwise remains disabled.\n"
         },
         "startToCloseTimeout": {
           "type": "string",
-          "description": "Maximum time an activity is allowed to execute after being picked up by a worker. This\ntimeout is always retryable. Either this or `schedule_to_close_timeout` must be\nspecified.\n"
+          "description": "Maximum time an activity is allowed to execute after being picked up by a worker. This\ntimeout is always retryable. Either this timeout or `schedule_to_close_timeout` must be positive\nunless both handoff phase timeouts are positive.\nWith `handoff_options` set, an unset or zero value disables this timeout. A positive\ntimeout starts at the attempt's first worker pickup and spans both phases, including handoff\nretries, backoff, and queue waits. If the activity pauses, the next pickup starts a fresh window.\n"
         },
         "heartbeatTimeout": {
           "type": "string",
-          "description": "Maximum permitted time between successful worker heartbeats."
+          "description": "Maximum permitted time between successful worker heartbeats.\nWhen `ActivityOptions.handoff_options` is present, the activity heartbeat timeout\napplies after the server accepts handoff. A positive `HandoffOptions.handoff_to_close_timeout`\nalso caps this timeout. Before handoff, use `HandoffOptions.heartbeat_timeout`."
         },
         "retryPolicy": {
           "$ref": "#/definitions/v1RetryPolicy",
-          "description": "The retry policy for the activity. Will never exceed `schedule_to_close_timeout`."
+          "description": "The retry policy for the activity. Will never exceed `schedule_to_close_timeout`.\nWhen `ActivityOptions.handoff_options` is present, this policy handles post-handoff failures\nand timeouts, plus start-to-close timeouts in either phase. Other pre-handoff failures use\n`HandoffOptions.retry_policy`."
         },
         "priority": {
           "$ref": "#/definitions/v1Priority",
@@ -14173,6 +14300,10 @@
         "startDelay": {
           "type": "string",
           "description": "Time to wait before making the first activity task available for dispatch. This delay is not applied to retry attempts.\nWhen updated, the time is added to the original `schedule_time`, not to the current time.\nIf the resulting time is in the past, the task is made available for dispatch immediately."
+        },
+        "handoffOptions": {
+          "$ref": "#/definitions/v1HandoffOptions",
+          "description": "Enables two-phase timeouts and retries when set, including when empty. If unset, reporting\nhandoff preserves the activity's existing timeouts, retry behavior, and attempt counting.\n\nPositive `start_to_close_timeout` and `schedule_to_close_timeout` cap both phase\ntimeouts and both heartbeat timeouts. The server stores and returns the capped\nvalues. Raising a limit leaves the stored timeout at its capped value until\nyou update the timeout itself."
         }
       }
     },
@@ -14341,19 +14472,19 @@
         },
         "scheduleToCloseTimeout": {
           "type": "string",
-          "description": "Indicates how long the caller is willing to wait for an activity completion. Limits how long\nretries will be attempted. Either this or `start_to_close_timeout` must be specified.\n"
+          "description": "Indicates how long the caller is willing to wait for an activity completion. Limits how long\nretries will be attempted. Either this or `start_to_close_timeout` must be specified,\nunless `handoff_options` provides both phase timeouts.\n"
         },
         "scheduleToStartTimeout": {
           "type": "string",
-          "description": "Limits time an activity task can stay in a task queue before a worker picks it up. This\ntimeout is always non retryable, as all a retry would achieve is to put it back into the same\nqueue. Defaults to `schedule_to_close_timeout` or workflow execution timeout if not\nspecified.\n"
+          "description": "Limits time an activity task can stay in a task queue before a worker picks it up. This\ntimeout is always non retryable, as all a retry would achieve is to put it back into the same\nqueue. Defaults to `schedule_to_close_timeout` or workflow execution timeout if not\nspecified. With `handoff_options` set, defaults to a positive\n`schedule_to_close_timeout`, otherwise remains disabled.\n"
         },
         "startToCloseTimeout": {
           "type": "string",
-          "description": "Maximum time an activity is allowed to execute after being picked up by a worker. This\ntimeout is always retryable. Either this or `schedule_to_close_timeout` must be\nspecified.\n"
+          "description": "Maximum time an activity is allowed to execute after being picked up by a worker. This\ntimeout is always retryable. Either this or `schedule_to_close_timeout` must be\nspecified, unless `handoff_options` provides both phase timeouts. With handoff\noptions set, see `ActivityOptions.start_to_close_timeout` for timing.\n"
         },
         "heartbeatTimeout": {
           "type": "string",
-          "description": "Maximum permitted time between successful worker heartbeats."
+          "description": "Maximum permitted time between successful worker heartbeats. With `handoff_options`\nset, applies after handoff; before handoff, use `HandoffOptions.heartbeat_timeout`."
         },
         "workflowTaskCompletedEventId": {
           "type": "string",
@@ -14362,7 +14493,7 @@
         },
         "retryPolicy": {
           "$ref": "#/definitions/v1RetryPolicy",
-          "description": "Activities are assigned a default retry policy controlled by the service's dynamic\nconfiguration. Retries will happen up to `schedule_to_close_timeout`. To disable retries set\nretry_policy.maximum_attempts to 1."
+          "description": "Activities are assigned a default retry policy controlled by the service's dynamic\nconfiguration. Retries will happen up to `schedule_to_close_timeout`. To disable retries under\nthis policy, set retry_policy.maximum_attempts to 1.\nWith `handoff_options` set, see `ActivityOptions.retry_policy` for applicability."
         },
         "useWorkflowBuildId": {
           "type": "boolean",
@@ -14375,6 +14506,10 @@
         "sessionOptions": {
           "$ref": "#/definitions/v1ActivitySessionOptions",
           "description": "Preserves the scheduling command's session routing options so activity state\ncan be reconstructed from history."
+        },
+        "handoffOptions": {
+          "$ref": "#/definitions/v1HandoffOptions",
+          "description": "Handoff options recorded when this activity was scheduled, if configured."
         }
       }
     },
@@ -16728,6 +16863,28 @@
         }
       }
     },
+    "v1HandoffOptions": {
+      "type": "object",
+      "properties": {
+        "startToHandoffTimeout": {
+          "type": "string",
+          "description": "Maximum time from the current worker pickup until the server durably accepts handoff. Unset\nor zero disables this timeout. On timeout, the server retries according to\n`HandoffOptions.retry_policy`.\n"
+        },
+        "handoffToCloseTimeout": {
+          "type": "string",
+          "description": "Maximum time from the server durably accepting handoff until the current activity attempt\ncloses. Unset or zero disables this timeout. On timeout, the server retries according to\n`ActivityOptions.retry_policy`.\n"
+        },
+        "heartbeatTimeout": {
+          "type": "string",
+          "description": "Maximum time between recorded heartbeats before handoff, initially measured from worker\npickup. Unset or zero disables this timeout even if `ActivityOptions.heartbeat_timeout` is set.\nA positive `start_to_handoff_timeout` also caps this timeout."
+        },
+        "retryPolicy": {
+          "$ref": "#/definitions/v1RetryPolicy",
+          "description": "Retry policy for failures and heartbeat or start-to-handoff timeouts before accepted handoff.\nRetries increment `PollActivityTaskQueueResponse.handoff_attempt` without incrementing\n`PollActivityTaskQueueResponse.attempt`. Exhausting this policy does not fall back to\n`ActivityOptions.retry_policy`. If omitted, uses the namespace's default activity retry\npolicy, independently of `ActivityOptions.retry_policy`."
+        }
+      },
+      "description": "With `HandoffOptions` configured, an activity attempt starts in the pre-handoff phase.\nThe attempt enters the external completion phase only if the server durably accepts\n`RespondActivityTaskHandoff`.\n\nThis message sets the timeouts before handoff and while waiting for external completion.\nIts heartbeat timeout and retry policy apply only before handoff."
+    },
     "v1Header": {
       "type": "object",
       "properties": {
@@ -17625,6 +17782,14 @@
         "automaticActivityRescheduling": {
           "type": "boolean",
           "description": "True if RecordWorkerHeartbeat supports activity binding reports and\nautomatic rescheduling of activities when their worker's heartbeat lease expires."
+        },
+        "workflowActivityHandoff": {
+          "type": "boolean",
+          "description": "True if workers can report workflow activity handoff through `RespondActivityTaskHandoff`."
+        },
+        "standaloneActivityHandoff": {
+          "type": "boolean",
+          "description": "True if workers can report standalone activity handoff through `RespondActivityTaskHandoff`."
         }
       },
       "description": "Namespace capability details. Should contain what features are enabled in a namespace."
@@ -18471,6 +18636,20 @@
         "activityOptions": {
           "$ref": "#/definitions/v1ActivityOptions",
           "description": "Current activity options. May be different from the one used to start the activity."
+        },
+        "handoffAttempt": {
+          "type": "integer",
+          "format": "int32",
+          "description": "Handoff attempt within the activity attempt. Starts at 1 when handoff options are\nconfigured, increments on handoff retries, and resets to 1 on an activity retry or applied\nreset. Zero when handoff options are absent."
+        },
+        "handoffTime": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Most recent durably accepted handoff time. Cleared at the next worker pickup or applied reset."
+        },
+        "handedOff": {
+          "type": "boolean",
+          "description": "True while waiting for external completion. Pending pause, cancel, or reset requests do not clear it."
         }
       }
     },
@@ -18482,10 +18661,11 @@
         "PENDING_ACTIVITY_STATE_STARTED",
         "PENDING_ACTIVITY_STATE_CANCEL_REQUESTED",
         "PENDING_ACTIVITY_STATE_PAUSED",
-        "PENDING_ACTIVITY_STATE_PAUSE_REQUESTED"
+        "PENDING_ACTIVITY_STATE_PAUSE_REQUESTED",
+        "PENDING_ACTIVITY_STATE_HANDED_OFF"
       ],
       "default": "PENDING_ACTIVITY_STATE_UNSPECIFIED",
-      "title": "- PENDING_ACTIVITY_STATE_PAUSED: PAUSED means activity is paused on the server, and is not running in the worker\n - PENDING_ACTIVITY_STATE_PAUSE_REQUESTED: PAUSE_REQUESTED means activity is currently running on the worker, but paused on the server"
+      "description": " - PENDING_ACTIVITY_STATE_PAUSED: PAUSED means activity is paused on the server, and is not running in the worker\n - PENDING_ACTIVITY_STATE_PAUSE_REQUESTED: PAUSE_REQUESTED means activity is currently running on the worker, but paused on the server\n - PENDING_ACTIVITY_STATE_HANDED_OFF: HANDED_OFF means the server accepted handoff and is waiting for external completion."
     },
     "v1PendingChildExecutionInfo": {
       "type": "object",
@@ -18708,17 +18888,17 @@
         "currentAttemptScheduledTime": {
           "type": "string",
           "format": "date-time",
-          "title": "When was this task attempt scheduled"
+          "description": "Time the current activity task was scheduled.\nWith handoff options, this is the scheduling time of the task that opened the current\nstart-to-close window. It stays fixed across handoff retries within that window."
         },
         "startedTime": {
           "type": "string",
           "format": "date-time",
-          "title": "When was this task started (this attempt)"
+          "description": "Time a worker picked up the current activity task.\nWith handoff options, this is when the current start-to-close window began.\nHandoff retries within that window keep the same timestamp."
         },
         "attempt": {
           "type": "integer",
           "format": "int32",
-          "title": "Starting at 1, the number of attempts to perform this activity"
+          "description": "Starting at 1, the number of attempts to perform this activity\nHandoff retries increment `PollActivityTaskQueueResponse.handoff_attempt` instead."
         },
         "scheduleToCloseTimeout": {
           "type": "string",
@@ -18726,15 +18906,15 @@
         },
         "startToCloseTimeout": {
           "type": "string",
-          "title": "Current attempt start -> final result reported timeout"
+          "description": "Configured start-to-close timeout for the activity attempt.\nWith `handoff_options` set, an unset or zero value disables this timeout.\n"
         },
         "heartbeatTimeout": {
           "type": "string",
-          "description": "Window within which the activity must report a heartbeat, or be timed out."
+          "description": "Window within which the activity must report a heartbeat, or be timed out.\nWhen `PollActivityTaskQueueResponse.handoff_options` is present, workers use\n`HandoffOptions.heartbeat_timeout` before handoff."
         },
         "retryPolicy": {
           "$ref": "#/definitions/v1RetryPolicy",
-          "description": "This is the retry policy the service uses which may be different from the one provided\n(or not) during activity scheduling. The service can override the provided one if some\nvalues are not specified or exceed configured system limits."
+          "description": "This is the retry policy the service uses which may be different from the one provided\n(or not) during activity scheduling. The service can override the provided one if some\nvalues are not specified or exceed configured system limits.\nSee `ActivityOptions.retry_policy` for behavior with handoff options."
         },
         "pollerScalingDecision": {
           "$ref": "#/definitions/v1PollerScalingDecision",
@@ -18768,6 +18948,15 @@
           "type": "string",
           "format": "int64",
           "description": "For a workflow activity, the id of its `ACTIVITY_TASK_SCHEDULED` event. Each attempt of the\nactivity has the same value. Zero for a standalone activity, or if the server does not set it."
+        },
+        "handoffAttempt": {
+          "type": "integer",
+          "format": "int32",
+          "description": "Handoff attempt within the current activity attempt. Starts at 1 when\n`PollActivityTaskQueueResponse.handoff_options` are configured at creation or added by update.\nIncrements on handoff retries and resets to 1 on an activity retry or applied reset.\nZero when options are absent."
+        },
+        "handoffOptions": {
+          "$ref": "#/definitions/v1HandoffOptions",
+          "description": "Handoff options for this activity task."
         }
       }
     },
@@ -19598,6 +19787,9 @@
           "title": "Server validation failures could include\nlast_heartbeat_details payload is too large, request failure is too large"
         }
       }
+    },
+    "v1RespondActivityTaskHandoffResponse": {
+      "type": "object"
     },
     "v1RetryPolicy": {
       "type": "object",
@@ -20980,9 +21172,12 @@
         "TIMEOUT_TYPE_START_TO_CLOSE",
         "TIMEOUT_TYPE_SCHEDULE_TO_START",
         "TIMEOUT_TYPE_SCHEDULE_TO_CLOSE",
-        "TIMEOUT_TYPE_HEARTBEAT"
+        "TIMEOUT_TYPE_HEARTBEAT",
+        "TIMEOUT_TYPE_START_TO_HANDOFF",
+        "TIMEOUT_TYPE_HANDOFF_TO_CLOSE"
       ],
-      "default": "TIMEOUT_TYPE_UNSPECIFIED"
+      "default": "TIMEOUT_TYPE_UNSPECIFIED",
+      "description": " - TIMEOUT_TYPE_START_TO_HANDOFF: The worker-owned handoff phase exceeded its configured timeout before accepted handoff.\n - TIMEOUT_TYPE_HANDOFF_TO_CLOSE: The external-completion phase exceeded its configured timeout after accepted handoff."
     },
     "v1TimerCanceledEventAttributes": {
       "type": "object",

@@ -110,12 +110,92 @@ message ReadRecordsRequest {
     // How long the read waits for a new Record before it returns an empty page. When it's unset,
     // the read returns immediately.
     google.protobuf.Duration wait = 5;
+    // Optional. The watch that the Store keeps if no Record is available. The Store then returns an
+    // empty page immediately. A read with a watch has no `wait`.
+    StreamWatch watch = 6;
 }
 
 // Experimental. Might change in the future.
 message ReadRecordsResponse {
     // Resume after the last Record. An empty page leaves the request's `after_offset` unchanged.
     repeated temporal.api.stream.v1.StreamRecord records = 1;
+    // True if the Store kept the `watch` of the request. The Store keeps it only if the page is
+    // empty.
+    bool watched = 2;
+}
+
+// Experimental. Might change in the future.
+// A note in the Store that a Workflow run waits for the next Record of a Stream.
+//
+// The SDK leaves a watch with the last read of a run that stops waiting in the Worker. The watch is
+// due when the Stream has a Record after the `after_offset` of that read. `PollWatches` then
+// returns the watch to its notifier, which is a loop that wakes the waiting runs.
+//
+// The SDK sets the watch and passes it to the Store. User code can't set one, and the watch doesn't
+// go to the Temporal server.
+message StreamWatch {
+    // Required. The id of the run that waits. The Store doesn't interpret it. It has at most 1,100
+    // bytes.
+    string id = 1;
+    // Required. The id of the notifier that receives the watch when it's due. The Store doesn't
+    // interpret it.
+    string notifier = 2;
+}
+
+// Experimental. Might change in the future.
+// A request for the due watches of one notifier. See `StreamWatch`.
+//
+// `PollWatches` is a call from the SDK to its Store. It isn't an RPC of the Temporal server.
+//
+// A Store follows these rules:
+//
+// - A read that leaves a watch and an append can't miss each other. Either the read returns the
+//   Record, or `PollWatches` returns the watch.
+// - The Store keeps a watch until a request has it in `done`. A notifier can crash after it
+//   receives a watch, so the Store returns the watch again after `redeliver_after`.
+// - The `id`, the Stream and the offset together identify a watch. A newer watch with the same `id`
+//   and another offset doesn't replace the older one.
+// - The Store can remove a watch that isn't due when its Stream expires.
+// - If more watches are due than `max_watches`, the Streams take turns.
+// - If one Stream or a part of the Store fails, the Store returns the due watches of the others.
+//   The call fails only if no part responds.
+message PollWatchesRequest {
+    // Required. The Store returns only the watches of this notifier.
+    string notifier = 1;
+    // The watches that the notifier has handled. The Store removes them before it looks for due
+    // watches. It ignores a watch that it doesn't have.
+    repeated DueWatch done = 2;
+    // The maximum number of watches in the response. With 0, the Store only removes the watches in
+    // `done` and returns none.
+    int32 max_watches = 3;
+    // How long the call waits for a due watch before it returns an empty response. When it's unset,
+    // the call returns immediately.
+    google.protobuf.Duration wait = 4;
+    // How long the Store waits before it returns a watch again that no request had in `done`. When
+    // it's unset, the next request can get the watch again.
+    // (-- api-linter: core::0140::prepositions=disabled
+    //     aip.dev/not-precedent: "after" marks the time until the Store returns a watch again. --)
+    google.protobuf.Duration redeliver_after = 5;
+}
+
+// Experimental. Might change in the future.
+message PollWatchesResponse {
+    // The due watches. The notifier wakes their runs and puts the watches in `done` of its next
+    // request.
+    repeated DueWatch watches = 1;
+}
+
+// Experimental. Might change in the future.
+// A watch on a Stream that has a Record after `after_offset`.
+message DueWatch {
+    // The `id` of the `StreamWatch`.
+    string id = 1;
+    // The Stream of the read that left the watch.
+    string stream_id = 2;
+    // The `after_offset` of the read that left the watch.
+    // (-- api-linter: core::0140::prepositions=disabled
+    //     aip.dev/not-precedent: "after" marks an exclusive read boundary. --)
+    bytes after_offset = 3;
 }
 
 // Experimental. Might change in the future.

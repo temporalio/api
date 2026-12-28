@@ -312,6 +312,9 @@ message LocalExecutionActivityScheduledCommandAttributes {
     ScheduleActivityTaskCommandAttributes activity = 1;
     // Time the Activity was scheduled locally, measured from the current Workflow Task's start.
     google.protobuf.Duration schedule_time_offset = 2;
+    // Set for a pending Activity. The server takes it over when this completion commits.
+    // A terminal outcome for this schedule must not be reported in the same completion.
+    LocalExecutionActivityHandoff handoff = 3;
 }
 
 // A snapshot of the current or last attempt; earlier attempts are not reported individually.
@@ -328,6 +331,26 @@ message LocalExecutionActivityAttempt {
     temporal.api.common.v1.Payloads last_heartbeat_details = 4;
     // Most recent failure preceding this attempt, if known.
     temporal.api.failure.v1.Failure previous_attempt_failure = 5;
+}
+
+message LocalExecutionActivityHandoff {
+    oneof state {
+        // An attempt the worker already started. The server registers it without dispatching again.
+        LocalExecutionActivityAttempt running = 1;
+        // The worker has not started another attempt. The server computes when to dispatch it.
+        RetryBackoff retry_backoff = 2;
+    }
+
+    message RetryBackoff {
+        // Number of the last attempt completed on the worker, starting at 1.
+        int32 last_attempt = 1;
+        // Time that attempt failed, measured from the current Workflow Task's start.
+        google.protobuf.Duration failure_time_offset = 2;
+        // Failure of that attempt, used by the server to apply the retry policy.
+        temporal.api.failure.v1.Failure failure = 3;
+        // Latest heartbeat details from local execution, if any.
+        temporal.api.common.v1.Payloads last_heartbeat_details = 4;
+    }
 }
 
 // Reports a successful attempt that finished before the Workflow Task completion was submitted.

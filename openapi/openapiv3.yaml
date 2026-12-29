@@ -13194,6 +13194,15 @@ components:
           items:
             $ref: '#/components/schemas/EventGroupMarker'
           description: Event group markers attached to this event.
+        activationIndex:
+          type: integer
+          description: |-
+            Copied from the command that reported this locally executed Activity or timer outcome.
+             It is not set on other events produced by that command.
+             Replay delivers outcomes with the same index together, in history order, using the timestamp
+             recorded at this zero-based index in the preceding WorkflowTaskCompleted event.
+             Unset if the outcome was not delivered during that Workflow Task.
+          format: int32
         workflowExecutionStartedEventAttributes:
           $ref: '#/components/schemas/WorkflowExecutionStartedEventAttributes'
         workflowExecutionCompletedEventAttributes:
@@ -21972,9 +21981,9 @@ components:
           items:
             $ref: '#/components/schemas/WorkflowTaskCompletedMetadata_LocalExecutionActivation'
           description: |-
-            In delivery order, the activations that resumed workflow code with outcomes from locally
-             executed Activities or timers inside this Workflow Task. The server writes the event IDs for
-             each activation by resolving the local_execution_activation_index on the outcome commands.
+            In delivery order, the activations that delivered locally executed Activity or timer
+             outcomes inside this Workflow Task. Outcome commands are reported in delivery order and
+             carry a zero-based index into this list. Their outcome events carry the same index.
     WorkflowTaskCompletedMetadata_LocalExecutionActivation:
       type: object
       properties:
@@ -21982,13 +21991,6 @@ components:
           type: string
           description: Workflow time observed by workflow code during this activation, supplied by the SDK.
           format: date-time
-        eventIds:
-          type: array
-          items:
-            type: string
-          description: |-
-            Outcome events delivered together, in delivery order. Populated by the server in history;
-             the SDK leaves this unset in the completion request.
     WorkflowTaskFailedEventAttributes:
       type: object
       properties:

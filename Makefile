@@ -194,7 +194,7 @@ nex-gen-install:
 # TODO: install a nexgen release with `python-returns-items` instead of this commit.
 	command -v $(NEX_GEN) >/dev/null || cargo install nexgen \
 		--git https://github.com/temporalio/nexgen.git \
-		--rev db6b823a3bfcec95a4650ce0f02d2a7f4f25da14 --locked --features advanced
+		--rev 1581d319e6e323373877dbb5a62f5c0e7db6111e --locked --features advanced
 
 ##### Clean #####
 clean:

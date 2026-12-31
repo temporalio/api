@@ -119,8 +119,8 @@ message ReadRecordsRequest {
 message ReadRecordsResponse {
     // Resume after the last Record. An empty page leaves the request's `after_offset` unchanged.
     repeated temporal.api.stream.v1.StreamRecord records = 1;
-    // True if the Store kept the `watch` of the request. The Store keeps it only if the page is
-    // empty.
+    // True if the Store kept the `watch` of the request. The Store keeps it if the page is empty.
+    // If the page has a Record, the SDK ignores this field.
     bool watched = 2;
 }
 
@@ -152,6 +152,7 @@ message StreamWatch {
 // - The Store sends a watch only when its Stream has a Record after the offset of the watch. If an
 //   append and the read with the watch run at the same time, either the read returns the Record or
 //   the Store sends the watch.
+// - A read finds the Records of each append that returned before the read started.
 // - A new response stream starts with the watches that are already due, because a watch can become
 //   due while no response stream is open.
 // - The Store keeps a watch until a `RemoveWatchesRequest` removes it, because a notifier can crash
@@ -164,6 +165,7 @@ message StreamWatch {
 // - The `id`, the Stream and the offset together identify a watch. If two watches differ only in
 //   the offset, the Store keeps both.
 // - If more watches are due than the notifier takes, the Store takes turns between their Streams.
+//   The Store doesn't read more than 100 watches ahead of the notifier.
 // - The response stream stays open until the SDK closes it or the Store loses its connection. A
 //   lost connection ends the response stream with an error. If a failure affects only some Streams,
 //   the Store still sends the watches of the others.
